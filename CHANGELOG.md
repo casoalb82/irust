@@ -25,6 +25,7 @@ Changed
 - `/update` reads its manifest URL from the `IRUST_UPDATE_URL` environment variable.
 
 Fixed
+- `/set emphasis` now also applies to your own messages, not only to incoming ones.
 - Replayed private messages from a bouncer no longer show up again on every start or reconnect.
 - Bouncer backlog older than 60 seconds no longer rings the bell on a highlight.
 - `/connect` and the automatic reconnect show connection progress, like irssi does.
