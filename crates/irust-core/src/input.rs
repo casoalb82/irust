@@ -1609,11 +1609,24 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             let mut parts = trimmed.split_whitespace();
             let mut is_regex = false;
             let mut case_sensitive = false;
+            let mut whole_word = false;
+            let mut count_flag: Option<usize> = None;
             let mut next = parts.next().unwrap_or("");
             loop {
                 match next {
-                    "-regex" => {
+                    "-regex" | "-regexp" => {
                         is_regex = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-word" => {
+                        whole_word = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-count" => {
+                        match parts.next().and_then(|n| n.parse::<usize>().ok()) {
+                            Some(n) => count_flag = Some(n),
+                            None => return InputAction::Unknown(line.to_string()),
+                        }
                         next = parts.next().unwrap_or("");
                     }
                     "-case" => {
@@ -1641,9 +1654,15 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 }
                 _ => (None, &rest_tokens),
             };
-            let pattern = pattern_tokens.join(" ");
+            let count = count_flag.or(count);
+            let mut pattern = pattern_tokens.join(" ");
             if is_regex && !crate::nicklist::is_valid_regex(&pattern) {
                 return InputAction::Unknown(line.to_string());
+            }
+            if whole_word {
+                let body = if is_regex { format!("(?:{pattern})") } else { regex::escape(&pattern) };
+                pattern = format!("{}\\b{body}\\b", if case_sensitive { "" } else { "(?i)" });
+                is_regex = true;
             }
             InputAction::Lastlog { pattern, is_regex, case_sensitive, count }
         }
@@ -5592,6 +5611,26 @@ mod tests {
                 value: None
             }
         );
+    }
+
+    #[test]
+    fn lastlog_regexp_word_and_count_flags() {
+        match parse_input(&state(), "/lastlog -regexp err.r 5") {
+            InputAction::Lastlog { pattern, is_regex, count, .. } => assert_eq!((pattern.as_str(), is_regex, count), ("err.r", true, Some(5))),
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/lastlog -count 3 -word foo.bar") {
+            InputAction::Lastlog { pattern, is_regex, count, .. } => {
+                assert!(is_regex);
+                assert_eq!(count, Some(3));
+                assert!(crate::nicklist::matches_regex_cached(&pattern, "a foo.bar b"));
+                assert!(!crate::nicklist::matches_regex_cached(&pattern, "afoo.barb"));
+                assert!(!crate::nicklist::matches_regex_cached(&pattern, "a fooxbar b"));
+                assert!(crate::nicklist::matches_regex_cached(&pattern, "FOO.BAR"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(parse_input(&state(), "/lastlog -count x foo"), InputAction::Unknown("/lastlog -count x foo".to_string()));
     }
 
     #[test]
