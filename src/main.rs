@@ -4994,13 +4994,14 @@ async fn main() -> anyhow::Result<()> {
                         target: name,
                         tls,
                         ip_version,
+                        starttls,
                     } => {
                         if servers.lock().await.contains(&name) {
                             if let Some(tag) = &active_tag {
                                 push_status(&servers, tag, format!("-- already connected to {name}")).await;
                             }
                         } else {
-                            let params = { resolve_conn_params(&name, &*app_config.lock().await, tls, ip_version) };
+                            let params = { resolve_conn_params(&name, &*app_config.lock().await, tls, ip_version).map(|mut p| { if let Some(st) = starttls { p.starttls = st; } p }) };
                             match params {
                                 Ok(params) => {
                                     let looking_up = format!("-- Looking up {}", params.host);
