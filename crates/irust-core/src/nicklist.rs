@@ -278,9 +278,13 @@ impl Nicklist {
     }
 
     pub fn ban_mask_for(&self, nick: &str) -> Option<String> {
+        self.ban_mask_for_type(nick, &irust_config::settings_net::str_of("ban_type"))
+    }
+
+    pub fn ban_mask_for_type(&self, nick: &str, setting: &str) -> Option<String> {
         let entry = self.entries.get(nick)?;
         let (user, host) = (entry.user.as_deref()?, entry.host.as_deref()?);
-        Some(crate::bantype::mask(nick, user, host, &irust_config::settings_net::str_of("ban_type")))
+        Some(crate::bantype::mask(nick, user, host, setting))
     }
 
     /// `nick`'s known host (cloak), if we've seen its full prefix yet --
