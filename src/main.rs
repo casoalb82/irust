@@ -1448,17 +1448,19 @@ async fn commit_job(
                         if let Some(chan) = st.channels.get_mut(&ensured_key) {
                             let rank = chan.nicklist.prefix_for(&sender_nick);
                             for chunk in &chunks {
+                                // `/set emphasis`, on our own line too (irssi does); the wire text stays as typed
+                                let shown = irust_core::emphasis::expand_emphasis(chunk.clone(), &|w| chan.nicklist.contains(w));
                                 if is_action {
                                     chan.buffer.push_action(
                                         sender_nick.clone(),
                                         color_index,
                                         rank,
-                                        chunk.clone(),
+                                        shown,
                                         false,
                                     );
                                 } else {
                                     chan.buffer
-                                        .push_chat(sender_nick.clone(), color_index, rank, chunk.clone(), false);
+                                        .push_chat(sender_nick.clone(), color_index, rank, shown, false);
                                 }
                             }
                         }
@@ -1488,10 +1490,11 @@ async fn commit_job(
                     // aren't a thing outside a channel context.
                     if !echo_active {
                         for chunk in &chunks {
+                            let shown = irust_core::emphasis::expand_emphasis(chunk.clone(), &|_| false);
                             if is_action {
-                                buf.push_action(sender_nick.clone(), color_index, None, chunk.clone(), false);
+                                buf.push_action(sender_nick.clone(), color_index, None, shown, false);
                             } else {
-                                buf.push_chat(sender_nick.clone(), color_index, None, chunk.clone(), false);
+                                buf.push_chat(sender_nick.clone(), color_index, None, shown, false);
                             }
                         }
                     }
