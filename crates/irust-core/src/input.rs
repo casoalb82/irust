@@ -698,6 +698,22 @@ fn auto_complete_nick(state: &ClientState, line: &str) -> Option<String> {
     )
 }
 
+fn take_flags<'a>(arg: &'a str, known: &[&str]) -> (Vec<String>, &'a str) {
+    let mut flags = Vec::new();
+    let mut rest = arg.trim_start();
+    loop {
+        let (first, tail) = rest.split_once(' ').unwrap_or((rest, ""));
+        match first.strip_prefix('-').map(str::to_lowercase) {
+            Some(n) if known.contains(&n.as_str()) => {
+                flags.push(n);
+                rest = tail.trim_start();
+            }
+            _ => break,
+        }
+    }
+    (flags, rest)
+}
+
 pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
     let Some(rest) = strip_cmdchar(&irust_config::settings::cmdchars(), line) else {
         // Plain text typed while looking at the status window has
@@ -721,6 +737,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
 
     match cmd.as_str() {
         "msg" => {
+            let (mflags, arg) = take_flags(arg, &["channel", "nick"]);
             let mut it = arg.splitn(2, ' ');
             let target = it.next().unwrap_or("").to_string();
             let text = it.next().unwrap_or("").trim().to_string();
@@ -734,7 +751,14 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 };
                 return InputAction::SendMessage { target: real_target, text, echo_buffer };
             }
-            let echo_buffer = if target.starts_with(['#', '&']) {
+            let as_channel = if mflags.iter().any(|f| f == "channel") {
+                true
+            } else if mflags.iter().any(|f| f == "nick") {
+                false
+            } else {
+                target.starts_with(['#', '&'])
+            };
+            let echo_buffer = if as_channel {
                 BufferId::Channel(target.to_lowercase())
             } else {
                 BufferId::Query(target.to_lowercase())
@@ -759,7 +783,13 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             }
         }
         "join" | "j" => {
-            if arg.is_empty() {
+            let (jflags, arg) = take_flags(arg, &["window", "invite"]);
+            if jflags.iter().any(|f| f == "invite") && arg.is_empty() {
+                match &state.last_invite {
+                    Some(ch) => InputAction::Join { channel: normalize_channel(ch), key: None },
+                    None => InputAction::Unknown(line.to_string()),
+                }
+            } else if arg.is_empty() {
                 InputAction::Unknown(line.to_string())
             } else {
                 let mut parts = arg.splitn(2, ' ');
@@ -1463,12 +1493,14 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             InputAction::Foreach { scope, command: command.to_string() }
         }
         "query" | "q" => {
+            let (_, arg) = take_flags(arg, &["window"]);
             let mut it = arg.splitn(2, ' ');
             let nick = it.next().filter(|s| !s.is_empty()).map(str::to_string);
             let message = it.next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
             InputAction::Query { nick, message }
         }
         "whois" | "wi" => {
+            let (_, arg) = take_flags(arg, &["yes"]);
             let nick = if arg.is_empty() {
                 // irssi's own default when no nick is given: whoever
                 // you're querying, if the active window is a query --
@@ -1494,9 +1526,10 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             }
             InputAction::Ip(arg.split(' ').next().unwrap_or(arg).to_string())
         }
-        "away" => InputAction::Away {
-            reason: if arg.is_empty() { None } else { Some(arg.to_string()) },
-        },
+        "away" => {
+            let (_, reason) = take_flags(arg, &["one", "all"]);
+            InputAction::Away { reason: if reason.is_empty() { None } else { Some(reason.to_string()) } }
+        }
         // irssi's own default alias: BACK = "AWAY" -- always clears,
         // regardless of any trailing text.
         "back" => InputAction::Away { reason: None },
@@ -2895,6 +2928,59 @@ mod tests {
                 key: None
             }
         );
+    }
+
+    #[test]
+    fn join_flags_window_and_invite() {
+        let mut st = state();
+        assert_eq!(
+            parse_input(&st, "/join -window #x"),
+            InputAction::Join { channel: "#x".to_string(), key: None }
+        );
+        assert_eq!(parse_input(&st, "/join -invite"), InputAction::Unknown("/join -invite".to_string()));
+        st.last_invite = Some("#invited".to_string());
+        assert_eq!(
+            parse_input(&st, "/join -invite"),
+            InputAction::Join { channel: "#invited".to_string(), key: None }
+        );
+        assert_ne!(parse_input(&st, "/join -bogus #x"), InputAction::Join { channel: "#x".to_string(), key: None });
+    }
+
+    #[test]
+    fn away_one_and_all_flags_are_not_part_of_the_reason() {
+        assert_eq!(
+            parse_input(&state(), "/away -one feeding the cat"),
+            InputAction::Away { reason: Some("feeding the cat".to_string()) }
+        );
+        assert_eq!(
+            parse_input(&state(), "/away -all lunch"),
+            InputAction::Away { reason: Some("lunch".to_string()) }
+        );
+        assert_eq!(parse_input(&state(), "/away -one"), InputAction::Away { reason: None });
+    }
+
+    #[test]
+    fn msg_channel_and_nick_flags_choose_the_window_kind() {
+        match parse_input(&state(), "/msg -channel foo hello") {
+            InputAction::SendMessage { target, text, echo_buffer } => {
+                assert_eq!((target.as_str(), text.as_str()), ("foo", "hello"));
+                assert_eq!(echo_buffer, BufferId::Channel("foo".to_string()));
+            }
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/msg -nick #weird hi") {
+            InputAction::SendMessage { echo_buffer, .. } => assert_eq!(echo_buffer, BufferId::Query("#weird".to_string())),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn query_window_and_yes_flags_are_accepted() {
+        assert_eq!(
+            parse_input(&state(), "/query -window bob hi"),
+            InputAction::Query { nick: Some("bob".to_string()), message: Some("hi".to_string()) }
+        );
+        assert_eq!(parse_input(&state(), "/whois -yes bob"), parse_input(&state(), "/whois bob"));
     }
 
     #[test]

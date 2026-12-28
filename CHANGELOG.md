@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- irssi flags on `/msg` (`-channel`, `-nick`), `/join` (`-window`, `-invite`), `/query -window` and `/away -one|-all`.
 - Multi-network support: several servers at once, with the window list grouped per network.
 - `/network add` and `/network modify` can set bouncer options too.
 - `/channel add|modify|remove|list` for per-channel settings that persist.
