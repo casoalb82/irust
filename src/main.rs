@@ -4126,6 +4126,7 @@ async fn run_server(
                         | InputAction::Cd(_)
                         | InputAction::StatusbarInfo(_)
                         | InputAction::Set { .. }
+                        | InputAction::SetDefault { .. }
                         | InputAction::Format { .. }
                         | InputAction::Recode(_)
                         | InputAction::Exec(_)
@@ -5718,6 +5719,24 @@ async fn main() -> anyhow::Result<()> {
                                             let _ = irust_config::save_settings(&s);
                                         }
                                         format!("-- {key} = {}", shown_setting_value(&key, &value))
+                                    }
+                                    Err(err) => format!("-- {err}"),
+                                }
+                            }
+                        };
+                        push_status_or_pending(&servers, active_tag.as_deref(), status).await;
+                    }
+                    InputAction::SetDefault { key } => {
+                        let status = match irust_config::settings::Settings::default().get(&key) {
+                            None => format!("-- unknown setting: {key}"),
+                            Some(default) => {
+                                let mut s = settings.lock().await;
+                                match s.set(&key, &default) {
+                                    Ok(()) => {
+                                        if irust_config::settings_net::bool_of("settings_autosave") {
+                                            let _ = irust_config::save_settings(&s);
+                                        }
+                                        format!("-- {key} = {} (default)", shown_setting_value(&key, &default))
                                     }
                                     Err(err) => format!("-- {err}"),
                                 }

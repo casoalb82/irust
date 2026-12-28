@@ -467,6 +467,9 @@ pub enum InputAction {
         key: Option<String>,
         value: Option<String>,
     },
+    SetDefault {
+        key: String,
+    },
     Format {
         name: Option<String>,
         template: Option<String>,
@@ -2057,6 +2060,18 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             InputAction::Cd(arg.to_string())
         }
         "set" => {
+            let (sflags, arg) = take_flags(arg, &["clear", "default"]);
+            let key_only = arg.split_whitespace().next().map(|k| k.to_lowercase());
+            if let Some(k) = key_only.filter(|_| !sflags.is_empty()) {
+                return if sflags.iter().any(|f| f == "default") {
+                    InputAction::SetDefault { key: k }
+                } else {
+                    InputAction::Set { key: Some(k), value: Some(String::new()) }
+                };
+            }
+            if !sflags.is_empty() {
+                return InputAction::Unknown(line.to_string());
+            }
             let mut it = arg.splitn(2, ' ');
             let key = it.next().filter(|s| !s.is_empty()).map(|s| s.to_lowercase());
             let value = it.next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
@@ -5577,6 +5592,16 @@ mod tests {
                 value: None
             }
         );
+    }
+
+    #[test]
+    fn set_clear_and_default_flags() {
+        assert_eq!(
+            parse_input(&state(), "/set -clear bell"),
+            InputAction::Set { key: Some("bell".to_string()), value: Some(String::new()) }
+        );
+        assert_eq!(parse_input(&state(), "/set -default Bell"), InputAction::SetDefault { key: "bell".to_string() });
+        assert_eq!(parse_input(&state(), "/set -clear"), InputAction::Unknown("/set -clear".to_string()));
     }
 
     #[test]
