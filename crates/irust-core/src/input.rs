@@ -853,6 +853,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             InputAction::Kick { channel, nick, reason }
         }
         "ban" => {
+            let (ban_type, arg) = ban_type_flags(arg);
             let mut top = arg.splitn(2, ' ');
             let first = top.next().unwrap_or("");
             let (channel, rest) = if first.starts_with(['#', '&']) {
@@ -875,7 +876,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                     args: masks,
                 };
             }
-            let mask = if rest.is_empty() { None } else { Some(resolve_ban_target(state, &channel, rest)) };
+            let mask = if rest.is_empty() { None } else { Some(resolve_ban_target(state, &channel, rest, ban_type.as_deref())) };
             InputAction::Ban { channel, mask }
         }
         "unban" => {
@@ -906,7 +907,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             if rest.is_empty() {
                 return InputAction::Unknown(line.to_string());
             }
-            let mask = resolve_ban_target(state, &channel, rest);
+            let mask = resolve_ban_target(state, &channel, rest, None);
             InputAction::Quiet { channel, mask }
         }
         "unquiet" => {
@@ -921,7 +922,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 return InputAction::Unknown(line.to_string());
             }
             let masks: Vec<String> =
-                rest.split_whitespace().map(|tok| resolve_ban_target(state, &channel, tok)).collect();
+                rest.split_whitespace().map(|tok| resolve_ban_target(state, &channel, tok, None)).collect();
             InputAction::Unquiet { channel, masks }
         }
         "kickban" => {
@@ -938,7 +939,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 return InputAction::Unknown(line.to_string());
             }
             let reason = inner.next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-            let mask = resolve_ban_target(state, &channel, &nick);
+            let mask = resolve_ban_target(state, &channel, &nick, None);
             InputAction::Kickban { channel, nick, mask, reason }
         }
         "knockout" => {
@@ -961,7 +962,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 return InputAction::Unknown(line.to_string());
             }
             let reason = inner2.next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-            let mask = resolve_ban_target(state, &channel, &nick);
+            let mask = resolve_ban_target(state, &channel, &nick, None);
             InputAction::Knockout { channel, minutes, nick, mask, reason }
         }
         "mode" => {
@@ -2677,7 +2678,7 @@ fn resolve_unban_targets(state: &ClientState, channel: &Option<String>, rest: &s
             }
         }
         if !matched_known {
-            result.push(resolve_ban_target(state, channel, token));
+            result.push(resolve_ban_target(state, channel, token, None));
         }
     }
     let mut seen = std::collections::HashSet::new();
@@ -2685,7 +2686,39 @@ fn resolve_unban_targets(state: &ClientState, channel: &Option<String>, rest: &s
     result
 }
 
-fn resolve_ban_target(state: &ClientState, channel: &Option<String>, token: &str) -> String {
+fn ban_type_flags(arg: &str) -> (Option<String>, &str) {
+    let mut setting: Option<String> = None;
+    let mut rest = arg.trim_start();
+    loop {
+        let (first, tail) = rest.split_once(' ').unwrap_or((rest, ""));
+        let name = first.strip_prefix('-').map(str::to_lowercase);
+        match name.as_deref() {
+            Some(n @ ("normal" | "user" | "host" | "domain")) => {
+                setting = Some(n.to_string());
+                rest = tail.trim_start();
+            }
+            Some("custom") => {
+                let (word, tail2) = tail.trim_start().split_once(' ').unwrap_or((tail.trim_start(), ""));
+                if word.is_empty() {
+                    break;
+                }
+                let parts: Vec<String> = if word.contains([',', '+']) {
+                    word.split([',', '+']).map(str::to_string).collect()
+                } else if word.chars().count() <= 4 && word.chars().all(|c| "nuhdNUHD".contains(c)) {
+                    word.chars().map(|c| c.to_string()).collect()
+                } else {
+                    vec![word.to_string()]
+                };
+                setting = Some(format!("custom {}", parts.join(" ")));
+                rest = tail2.trim_start();
+            }
+            _ => break,
+        }
+    }
+    (setting, rest)
+}
+
+fn resolve_ban_target(state: &ClientState, channel: &Option<String>, token: &str, ban_type: Option<&str>) -> String {
     if token.contains(['!', '@']) {
         return token.to_string();
     }
@@ -2697,7 +2730,10 @@ fn resolve_ban_target(state: &ClientState, channel: &Option<String>, token: &str
             _ => None,
         });
     key.and_then(|k| state.channels.get(&k))
-        .and_then(|c| c.nicklist.ban_mask_for(token))
+        .and_then(|c| match ban_type {
+            Some(t) => c.nicklist.ban_mask_for_type(token, t),
+            None => c.nicklist.ban_mask_for(token),
+        })
         .unwrap_or_else(|| token.to_string())
 }
 
@@ -3249,6 +3285,25 @@ mod tests {
                 mask: Some("*!*@spammer.example".to_string())
             }
         );
+    }
+
+    #[test]
+    fn ban_type_options_override_the_ban_type_setting() {
+        let mut st = state();
+        let chan = st.channels.get_mut("#irust-test").unwrap();
+        chan.nicklist.insert_plain("Baduser");
+        chan.nicklist.set_userhost("Baduser", Some("~bad"), Some("dyn1.spammer.example"));
+        let mask = |line: &str| match parse_input(&st, line) {
+            InputAction::Ban { mask, .. } => mask.unwrap(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(mask("/ban -user Baduser"), "*!*bad@*");
+        assert_eq!(mask("/ban -host Baduser"), "*!*@dyn1.spammer.example");
+        assert_eq!(mask("/ban -domain Baduser"), "*!*@*.spammer.example");
+        assert_eq!(mask("/ban -normal Baduser"), "*!*bad@*.spammer.example");
+        assert_eq!(mask("/ban -custom nh Baduser"), "Baduser!*@dyn1.spammer.example");
+        assert_eq!(mask("/ban -user #irust-test Baduser"), "*!*bad@*");
+        assert_eq!(mask("/ban -user *!*@x.example"), "*!*@x.example");
     }
 
     #[test]
