@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- `/lastlog` takes `-regexp`, `-word` and `-count`.
 - `/set -clear <key>` empties a setting, `/set -default <key>` restores the built-in value.
 - `/ban` takes `-normal`, `-user`, `-host`, `-domain` and `-custom`.
 - irssi flags on `/msg` (`-channel`, `-nick`), `/join` (`-window`, `-invite`), `/query -window` and `/away -one|-all`.
