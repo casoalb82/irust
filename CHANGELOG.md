@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- `/connect` takes `-starttls` and `-disallow_starttls`.
 - `/lastlog` takes `-regexp`, `-word` and `-count`.
 - `/set -clear <key>` empties a setting, `/set -default <key>` restores the built-in value.
 - `/ban` takes `-normal`, `-user`, `-host`, `-domain` and `-custom`.

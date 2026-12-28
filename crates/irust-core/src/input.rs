@@ -269,6 +269,7 @@ pub enum InputAction {
         target: String,
         tls: Option<bool>,
         ip_version: Option<u8>,
+        starttls: Option<bool>,
     },
     NetworkList,
     NetworkAdd {
@@ -1140,11 +1141,14 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             } else {
                 let mut tls: Option<bool> = None;
                 let mut ip_version: Option<u8> = None;
+                let mut starttls: Option<bool> = None;
                 let mut target: Option<&str> = None;
                 for tok in arg.split_whitespace() {
                     match tok {
                         "-notls" | "-plain" => tls = Some(false),
                         "-tls" | "-ssl" => tls = Some(true),
+                        "-starttls" => starttls = Some(true),
+                        "-disallow_starttls" => starttls = Some(false),
                         "-4" | "-ipv4" => ip_version = Some(4),
                         "-6" | "-ipv6" => ip_version = Some(6),
                         _ if target.is_none() => target = Some(tok),
@@ -1154,7 +1158,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                     }
                 }
                 match target {
-                    Some(target) => InputAction::Connect { target: target.to_string(), tls, ip_version },
+                    Some(target) => InputAction::Connect { target: target.to_string(), tls, ip_version, starttls },
                     None => InputAction::Unknown(line.to_string()),
                 }
             }
@@ -1296,7 +1300,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                     if rest.is_empty() {
                         return InputAction::Unknown(line.to_string());
                     }
-                    InputAction::Connect { target: rest.split(' ').next().unwrap_or(rest).to_string(), tls: None, ip_version: None }
+                    InputAction::Connect { target: rest.split(' ').next().unwrap_or(rest).to_string(), tls: None, ip_version: None, starttls: None }
                 }
                 "add" => {
                     let mut tokens = rest.split_whitespace();
@@ -4440,7 +4444,8 @@ mod tests {
             InputAction::Connect {
                 target: "libera".to_string(),
                 tls: None,
-                ip_version: None
+                ip_version: None,
+                starttls: None
             }
         );
     }
@@ -4453,7 +4458,8 @@ mod tests {
             InputAction::Connect {
                 target: "irc.example.org".to_string(),
                 tls: Some(false),
-                ip_version: None
+                ip_version: None,
+                starttls: None
             }
         );
     }
@@ -4466,7 +4472,8 @@ mod tests {
             InputAction::Connect {
                 target: "irc.example.org".to_string(),
                 tls: None,
-                ip_version: Some(6)
+                ip_version: Some(6),
+                starttls: None
             }
         );
         let action = parse_input(&state(), "/connect irc.example.org -4");
@@ -4475,7 +4482,8 @@ mod tests {
             InputAction::Connect {
                 target: "irc.example.org".to_string(),
                 tls: None,
-                ip_version: Some(4)
+                ip_version: Some(4),
+                starttls: None
             }
         );
     }
@@ -4734,7 +4742,7 @@ mod tests {
         let action = parse_input(&state(), "/server connect myserver");
         assert_eq!(
             action,
-            InputAction::Connect { target: "myserver".to_string(), tls: None, ip_version: None }
+            InputAction::Connect { target: "myserver".to_string(), tls: None, ip_version: None, starttls: None }
         );
     }
 
@@ -5631,6 +5639,18 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(parse_input(&state(), "/lastlog -count x foo"), InputAction::Unknown("/lastlog -count x foo".to_string()));
+    }
+
+    #[test]
+    fn connect_starttls_flags() {
+        match parse_input(&state(), "/connect -starttls libera") {
+            InputAction::Connect { target, starttls, .. } => assert_eq!((target.as_str(), starttls), ("libera", Some(true))),
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/connect -disallow_starttls libera") {
+            InputAction::Connect { starttls, .. } => assert_eq!(starttls, Some(false)),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
