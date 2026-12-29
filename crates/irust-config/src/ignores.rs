@@ -20,6 +20,12 @@ pub struct IgnoreEntry {
     pub expires_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub channels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fullword: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<String>,
 }
 
 pub fn parse_time_interval(input: &str) -> Option<u64> {
@@ -99,6 +105,9 @@ impl From<MaskOrEntry> for IgnoreEntry {
                 is_replies: false,
                 expires_at: None,
                 channels: Vec::new(),
+                pattern: None,
+                fullword: false,
+                network: None,
             },
             MaskOrEntry::Entry(e) => e,
         }
