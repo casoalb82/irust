@@ -62,7 +62,8 @@ fn strip_prefix_ci<'a>(input: &'a str, prefix: &str) -> Option<&'a str> {
 pub fn render(frame: &mut Frame, area: Rect, input: &str, cursor: usize) {
     let cursor_chars = input[..cursor.min(input.len())].chars().count();
 
-    let masked = masked_for_display(input);
+    // a line break in a multiline message being typed
+    let masked = masked_for_display(input).replace('\n', "\u{23ce}");
     let input = masked.as_str();
     let inner_width = area.width.saturating_sub(2) as usize;
     let chars: Vec<char> = input.chars().collect();

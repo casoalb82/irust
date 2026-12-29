@@ -13,7 +13,7 @@ mod updater;
 
 use irust_caps::builtin::{
     AccountNotify, AccountTag, AwayNotify, Batch, ChgHost, DraftBot, EchoMessage, ExtendedJoin, InviteNotify,
-    MessageTags, MultiPrefix, Sasl, SaslExternal, ServerTime, Setname, Starttls, UserhostInNames,
+    MessageTags, MultiPrefix, Multiline, Sasl, SaslExternal, ServerTime, Setname, Starttls, UserhostInNames,
 };
 use irust_caps::{Capability, CapabilityRegistry};
 use irust_config::{AppConfig, NetworkPreset};
@@ -1599,7 +1599,7 @@ fn queue_plugin_says(
 struct ProcessedJob {
     echo_buffer: BufferId,
     target: String,
-    chunks: Vec<String>,
+    text: String,
     is_action: bool,
 }
 
@@ -1666,11 +1666,10 @@ async fn process_job(plugin_host: Arc<PluginHost>, tag: String, job: SendJob) ->
             _ => text,
         }
     };
-    let chunks = split_for_wire(&final_text);
     ProcessedJob {
         echo_buffer,
         target,
-        chunks,
+        text: final_text,
         is_action,
     }
 }
@@ -1685,15 +1684,24 @@ async fn commit_job(
     let ProcessedJob {
         echo_buffer,
         target,
-        chunks,
+        text,
         is_action,
     } = job;
+    // what we show: our lines as typed, cut only where one is too long
+    let chunks: Vec<String> = text.split('\n').filter(|l| !l.is_empty()).flat_map(split_for_wire).collect();
+    let mut batch_lines = None;
     {
         let mut guard = servers.lock().await;
         if let Some(st) = guard.state_mut(tag) {
             let sender_nick = st.nick.clone();
             let color_index = st.nick_colors.resolve(&sender_nick);
             let echo_active = st.echo_message_active;
+            if let Some(limits) = st.multiline.filter(|_| !is_action) {
+                static NEXT_BATCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                let mut next = NEXT_BATCH.load(std::sync::atomic::Ordering::Relaxed);
+                batch_lines = irust_core::multiline::wire_lines(&target, &text, limits, &mut next);
+                NEXT_BATCH.store(next, std::sync::atomic::Ordering::Relaxed);
+            }
             match &echo_buffer {
                 BufferId::Status | BufferId::Empty(_) => {}
                 BufferId::Channel(key) => {
@@ -1772,6 +1780,12 @@ async fn commit_job(
     }
     let _ = redraw_tx.send(());
 
+    if let Some(lines) = batch_lines {
+        for line in lines {
+            let _ = wire_tx.send(line);
+        }
+        return;
+    }
     for chunk in &chunks {
         let line = if is_action {
             format!("PRIVMSG {target} :\u{1}ACTION {chunk}\u{1}")
@@ -1786,6 +1800,33 @@ fn bouncer_login_from_password(server_password: Option<&str>) -> Option<String> 
     server_password
         .and_then(|p| p.split_once(':'))
         .map(|(user, _)| user.to_string())
+}
+
+/// Multiline batches being received, and the lines of a finished one not yet processed.
+#[derive(Default)]
+struct Incoming {
+    assembler: irust_core::multiline::Assembler,
+    ready: std::collections::VecDeque<irust_proto::RawMessage>,
+}
+
+impl Incoming {
+    /// Takes a message off the wire; returns the one to process now, if any.
+    fn take(&mut self, msg: irust_proto::RawMessage) -> Option<irust_proto::RawMessage> {
+        self.ready.extend(self.assembler.feed(msg));
+        self.ready.pop_front()
+    }
+}
+
+/// The next line from the server, or a queued line of a received batch.
+/// Safe to drop in `select!`: nothing is taken before the only await is done.
+async fn next_line(
+    conn: &mut Connection,
+    incoming: &mut Incoming,
+) -> Option<anyhow::Result<(String, Option<irust_proto::RawMessage>)>> {
+    if let Some(msg) = incoming.ready.pop_front() {
+        return Some(Ok((String::new(), Some(msg))));
+    }
+    conn.read_line().await.map(|r| r.map(|line| (line, None)).map_err(Into::into))
 }
 
 async fn connect_and_register(params: &ConnParams, tag: &str) -> anyhow::Result<(Connection, CapabilityRegistry)> {
@@ -1854,6 +1895,7 @@ async fn connect_and_register(params: &ConnParams, tag: &str) -> anyhow::Result<
         Box::new(ExtendedJoin),
         Box::new(InviteNotify),
         Box::new(Setname),
+        Box::new(Multiline),
         Box::new(DraftBot),
     ];
     if !params.tls && !params.starttls {
@@ -2345,15 +2387,17 @@ async fn run_server(
     let mut replay_cutoff = replay_watermark::begin(&tag);
 
     'reconnect: loop {
+        // multiline batches in progress belong to this connection
+        let mut assembled = Incoming::default();
         'session: loop {
             tokio::select! {
                 Some(line) = wire_rx.recv() => {
                     let _ = conn.write_line(&line).await;
                 }
-                line = conn.read_line() => {
+                line = next_line(&mut conn, &mut assembled) => {
                     match line {
-                        Some(Ok(raw)) => {
-                            if let Some(msg) = parse(&raw) {
+                        Some(Ok((raw, ready))) => {
+                            if let Some(msg) = ready.or_else(|| parse(&raw).and_then(|m| assembled.take(m))) {
                                 let mut starttls_requested = false;
                                 for reply in registry.handle_message(&msg) {
                                     if reply == "STARTTLS" {
@@ -2409,9 +2453,17 @@ async fn run_server(
                                         .any(|c| c == "echo-message");
                                     let setname_active =
                                         registry.active_caps().iter().any(|c| c == "setname");
+                                    let multiline = registry
+                                        .active_caps()
+                                        .iter()
+                                        .any(|c| c == "draft/multiline")
+                                        .then(|| registry.value_of("draft/multiline"))
+                                        .flatten()
+                                        .and_then(irust_core::multiline::Limits::parse);
                                     if let Some(st) = servers.lock().await.state_mut(&tag) {
                                         st.echo_message_active = echo_active;
                                         st.setname_active = setname_active;
+                                        st.multiline = multiline;
                                     }
                                 }
 

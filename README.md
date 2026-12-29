@@ -31,8 +31,9 @@ If you like it, a star helps other people find it.
   `STARTTLS`, and SASL with SCRAM-SHA-256, PLAIN or EXTERNAL (client certificate).
 - **IRCv3:** `server-time`, `message-tags`, `echo-message`, `away-notify`,
   `account-notify`, `account-tag`, `extended-join`, `invite-notify`, `chghost`,
-  `setname`, `multi-prefix`, `userhost-in-names`, `batch` (basic) and `MONITOR`
-  for `/notify`.
+  `setname`, `multi-prefix`, `userhost-in-names`, `batch` (basic),
+  `draft/multiline` (paste several lines as one message, Alt+Enter for a new
+  line) and `MONITOR` for `/notify`.
 - **Windows:** split panes (`/split -h` or `-v`), window items, scrollback with
   `/lastlog` and `/scrollback`, mouse support, and a configurable status bar.
 - **Netsplits:** a burst of quits from one split is collapsed into one line.

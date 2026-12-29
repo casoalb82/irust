@@ -16,6 +16,8 @@ pub struct CapabilityRegistry {
     negotiating: bool,
     ls_buffer: String,
     ls_received: bool,
+    /// `cap=value` payloads as last offered.
+    values: std::collections::HashMap<String, String>,
 }
 
 impl CapabilityRegistry {
@@ -28,7 +30,13 @@ impl CapabilityRegistry {
             negotiating: false,
             ls_buffer: String::new(),
             ls_received: false,
+            values: Default::default(),
         }
+    }
+
+    /// The value the server advertised with a cap, if any.
+    pub fn value_of(&self, name: &str) -> Option<&str> {
+        self.values.get(name).map(String::as_str)
     }
 
     pub fn active_caps(&self) -> &[String] {
@@ -97,6 +105,9 @@ impl CapabilityRegistry {
                         Some((n, v)) => (n, Some(v)),
                         None => (token, None),
                     };
+                    if let Some(v) = value {
+                        self.values.insert(cap_name.to_string(), v.to_string());
+                    }
                     if let Some(cap) = self.caps.iter().find(|c| c.name() == cap_name) {
                         if cap.wants(value) {
                             wanted.push(cap_name.to_string());
@@ -134,6 +145,9 @@ impl CapabilityRegistry {
                         Some((n, v)) => (n, Some(v)),
                         None => (token, None),
                     };
+                    if let Some(v) = value {
+                        self.values.insert(cap_name.to_string(), v.to_string());
+                    }
                     let already_have =
                         self.active.iter().any(|n| n == cap_name) || self.pending.iter().any(|n| n == cap_name);
                     if already_have {
