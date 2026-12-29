@@ -709,6 +709,21 @@ pub fn handle_message_with_highlight(
                     if let Some(started) = chan.join_started_at.take() {
                         let (ops, halfops, voices, normal) = chan.nicklist.status_counts();
                         let total = chan.nicklist.len();
+                        let limit = irust_config::settings_net::int_of("show_names_on_join_limit").max(0) as usize;
+                        if irust_config::settings_net::bool_of("show_names_on_join") && (limit == 0 || total <= limit) {
+                            let items: Vec<String> = chan
+                                .nicklist
+                                .sorted()
+                                .iter()
+                                .map(|e| format!("[{}{}]", chan.nicklist.prefix_char(e.rank).unwrap_or(' '), e.nick))
+                                .collect();
+                            chan.buffer.push_system_topic(format!("-- irust: [Users {chan_name}]"));
+                            let width = irust_config::settings_net::int_of("names_max_width").max(0) as usize;
+                            let max_cols = irust_config::settings_net::int_of("names_max_columns").max(0) as usize;
+                            for row in crate::nicklist::names_rows(&items, width, max_cols) {
+                                chan.buffer.push_system_topic(format!("-- irust: {row}"));
+                            }
+                        }
                         chan.buffer.push_system_topic(format!(
                             "-- irust: {chan_name}: Total of {total} nicks [{ops} ops, {halfops} halfops, {voices} voices, {normal} normal]"
                         ));
