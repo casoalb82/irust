@@ -23,7 +23,7 @@ Added
 - `-matchcase` makes a plain highlight case-sensitive.
 - An ignore entry can be limited to a list of channels.
 - `/notify -list|-away`, `/load -silent`, `/echo -level|-window` and `/cat -window`.
-- /ignore, /hilight: accept -regexp|irssi's `-regexp` spelling now works on `/ignore` and `/hilight`, next to `-regex`.
+- irssi's `-regexp` spelling now works on `/ignore` and `/hilight`, next to `-regex`.
 - `/names` on a joined channel prints the nicklist irust already has; `-ops`, `-halfops`, `-voices`, `-normal` and `-count` filter it.
 - `/connect` takes `-starttls` and `-disallow_starttls`.
 - `/lastlog` takes `-regexp`, `-word` and `-count`.
