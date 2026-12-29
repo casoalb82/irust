@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- On by default, so replayed backlog keeps its real times.
 - Controlled by `show_names_on_join` and `show_names_on_join_limit`.
 - Settings for the names layout and the notify polling interval.
 - `/mircdcc on|off` per chat; framing follows what the peer sends.

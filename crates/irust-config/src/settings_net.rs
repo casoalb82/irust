@@ -62,6 +62,7 @@ pub static DEFS: &[Def] = &[
     d("knockout_time", Kind::Time, "5min"),
     d("kick_first_on_kickban", Kind::Bool, "off"),
     d("rawlog_lines", Kind::Int(0, 100_000), "200"),
+    d("show_server_time", Kind::Bool, "on"),
     d("show_names_on_join", Kind::Bool, "on"),
     d("show_names_on_join_limit", Kind::Int(0, i64::MAX), "18"),
     d("names_max_columns", Kind::Int(0, 1000), "6"),
