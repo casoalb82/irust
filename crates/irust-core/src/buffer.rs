@@ -205,6 +205,7 @@ pub struct Buffer {
     pub lines: VecDeque<BufferLine>,
     pub capacity: usize,
     log_path: Option<PathBuf>,
+    pub lastlog_mark: Option<i64>,
     logging_stopped: bool,
     /// The log file the `log_open_string` banner was last written to, so
     /// it is written once per opened file and `log_close_string` goes to
@@ -237,6 +238,7 @@ impl Buffer {
             lines: VecDeque::new(),
             capacity: irust_config::settings::SCROLLBACK_LINES.load(std::sync::atomic::Ordering::Relaxed) as usize,
             log_path: None,
+            lastlog_mark: None,
             logging_stopped: false,
             log_opened: None,
             has_unread: false,
@@ -592,6 +594,17 @@ impl Buffer {
     }
 
     pub fn lastlog(&self, pattern: &str, is_regex: bool, case_sensitive: bool, count: Option<usize>) -> Vec<String> {
+        self.lastlog_ext(pattern, is_regex, case_sensitive, count, &LastlogOpts::default())
+    }
+
+    pub fn lastlog_ext(
+        &self,
+        pattern: &str,
+        is_regex: bool,
+        case_sensitive: bool,
+        count: Option<usize>,
+        opts: &LastlogOpts,
+    ) -> Vec<String> {
         let matches = |line: &BufferLine| -> bool {
             let text = searchable_text(line);
             if is_regex {
@@ -602,11 +615,35 @@ impl Buffer {
                 text.to_lowercase().contains(&pattern.to_lowercase())
             }
         };
-        let results: Vec<String> = self
+        let hit: Vec<usize> = self
             .lines
             .iter()
-            .filter(|line| matches(line))
-            .map(format_line)
+            .enumerate()
+            .filter(|(_, line)| {
+                opts.since.is_none_or(|t| line.time().is_some_and(|lt| lt > t)) && matches(line)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let mut keep = std::collections::BTreeSet::new();
+        for i in hit {
+            let lo = i.saturating_sub(opts.before);
+            let hi = (i + opts.after).min(self.lines.len().saturating_sub(1));
+            keep.extend(lo..=hi);
+        }
+        let results: Vec<String> = keep
+            .into_iter()
+            .map(|i| {
+                let line = &self.lines[i];
+                match (opts.date, line.time()) {
+                    (true, Some(t)) => {
+                        let day = chrono::DateTime::from_timestamp(t, 0)
+                            .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
+                            .unwrap_or_default();
+                        format!("{day} {}", format_line(line))
+                    }
+                    _ => format_line(line),
+                }
+            })
             .collect();
         match count {
             Some(n) if results.len() > n => results[results.len() - n..].to_vec(),
@@ -619,6 +656,14 @@ impl Buffer {
             .iter()
             .position(|line| line.time().is_some_and(|t| t >= target))
     }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LastlogOpts {
+    pub since: Option<i64>,
+    pub before: usize,
+    pub after: usize,
+    pub date: bool,
 }
 
 /// The single "nick + body" (or just body, for a system line) irssi-
@@ -865,6 +910,25 @@ mod tests {
         let results = buf.lastlog(r"error \d+", true, false, None);
         assert_eq!(results.len(), 1);
         assert!(results[0].contains("error 42 on build"));
+    }
+
+    #[test]
+    fn lastlog_context_lines_and_since() {
+        let mut buf = Buffer::new("#chatnet");
+        for t in ["a", "b", "match c", "d", "e", "f", "match g"] {
+            buf.push_chat("sh", 0, None, t, false);
+        }
+        let ctx = LastlogOpts { before: 1, after: 1, ..Default::default() };
+        let r = buf.lastlog_ext("match", false, false, None, &ctx);
+        assert_eq!(r.len(), 5, "got: {r:?}");
+        assert!(r[0].ends_with("b") && r[4].ends_with("match g"), "got: {r:?}");
+        let since = LastlogOpts { since: Some(crate::buffer::now_epoch() + 10), ..Default::default() };
+        assert!(buf.lastlog_ext("match", false, false, None, &since).is_empty());
+        let since = LastlogOpts { since: Some(0), ..Default::default() };
+        assert_eq!(buf.lastlog_ext("match", false, false, None, &since).len(), 2);
+        let dated = LastlogOpts { date: true, ..Default::default() };
+        let r = buf.lastlog_ext("match g", false, false, None, &dated);
+        assert!(r[0].len() > 10 && r[0].as_bytes()[4] == b'-', "got: {r:?}");
     }
 
     #[test]

@@ -389,7 +389,11 @@ fn cmd_detail_for(cmd: &str) -> Option<Vec<String>> {
         "list" => (&["/list [pattern]"], Some("/list *chat*")),
         "hash" => (&["/hash  - ircd hash-table stats (oper, if supported)"], None),
         "lastlog" => (
-            &["/lastlog [-regex] [-case] <pattern> [count]  - search the active buffer's scrollback"],
+            &[
+                "/lastlog [-] [-regexp] [-case] [-word] [-date] [-new] [-before N] [-after N] [-N] [-count N] [-file path] <pattern> [count]",
+                "  search the active buffer's scrollback.  -: no header line   -date: add the day   -new: only since the previous /lastlog",
+                "  -before/-after/-N: lines of context around each match",
+            ],
             Some("/lastlog -case outage 20"),
         ),
         "log" => (
@@ -2871,10 +2875,16 @@ async fn run_server(
                                 }
                             }
                         }
-                        InputAction::Lastlog { pattern, is_regex, case_sensitive, count, file } => {
+                        InputAction::Lastlog { pattern, is_regex, case_sensitive, count, file, quiet, date, new_only, before, after } => {
                             if let Some(st) = servers.lock().await.state_mut(&tag) {
                                 let buf = st.current_buffer_mut();
-                                let matches = buf.lastlog(&pattern, is_regex, case_sensitive, count);
+                                let opts = irust_core::LastlogOpts {
+                                    since: if new_only { buf.lastlog_mark } else { None },
+                                    before,
+                                    after,
+                                    date,
+                                };
+                                let matches = buf.lastlog_ext(&pattern, is_regex, case_sensitive, count, &opts);
                                 if let Some(path) = file {
                                     let note = match std::fs::write(&path, matches.join("\n") + if matches.is_empty() { "" } else { "\n" }) {
                                         Ok(()) => format!("-- lastlog: wrote {} matches to {path}", matches.len()),
@@ -2882,16 +2892,21 @@ async fn run_server(
                                     };
                                     buf.push_system(note);
                                 } else if matches.is_empty() {
-                                    buf.push_system(format!("-- lastlog: no matches for {pattern:?}"));
+                                    if !quiet {
+                                        buf.push_system(format!("-- lastlog: no matches for {pattern:?}"));
+                                    }
                                 } else {
-                                    buf.push_system(format!(
-                                        "-- lastlog: {} matches for {pattern:?}",
-                                        matches.len()
-                                    ));
+                                    if !quiet {
+                                        buf.push_system(format!(
+                                            "-- lastlog: {} matches for {pattern:?}",
+                                            matches.len()
+                                        ));
+                                    }
                                     for m in matches {
                                         buf.push_system(format!("-- {m}"));
                                     }
                                 }
+                                buf.lastlog_mark = Some(irust_core::buffer::now_epoch());
                             }
                             let _ = redraw_tx.send(());
                         }

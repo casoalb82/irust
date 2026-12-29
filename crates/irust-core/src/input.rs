@@ -619,6 +619,11 @@ pub enum InputAction {
         case_sensitive: bool,
         count: Option<usize>,
         file: Option<String>,
+        quiet: bool,
+        date: bool,
+        new_only: bool,
+        before: usize,
+        after: usize,
     },
     Log {
         action: LogToggle,
@@ -1674,9 +1679,40 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             let mut whole_word = false;
             let mut count_flag: Option<usize> = None;
             let mut file: Option<String> = None;
+            let (mut quiet, mut date, mut new_only, mut before, mut after) = (false, false, false, 0usize, 0usize);
             let mut next = parts.next().unwrap_or("");
             loop {
                 match next {
+                    "-" => {
+                        quiet = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-force" => {
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-date" => {
+                        date = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-new" => {
+                        new_only = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-before" | "-after" => {
+                        let which_before = next == "-before";
+                        match parts.next().and_then(|n| n.parse::<usize>().ok()) {
+                            Some(n) if which_before => before = n,
+                            Some(n) => after = n,
+                            None => return InputAction::Unknown(line.to_string()),
+                        }
+                        next = parts.next().unwrap_or("");
+                    }
+                    n if n.len() > 1 && n[1..].bytes().all(|b| b.is_ascii_digit()) && n.starts_with('-') => {
+                        let around = n[1..].parse::<usize>().unwrap_or(0);
+                        before = around;
+                        after = around;
+                        next = parts.next().unwrap_or("");
+                    }
                     "-regex" | "-regexp" => {
                         is_regex = true;
                         next = parts.next().unwrap_or("");
@@ -1734,7 +1770,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 pattern = format!("{}\\b{body}\\b", if case_sensitive { "" } else { "(?i)" });
                 is_regex = true;
             }
-            InputAction::Lastlog { pattern, is_regex, case_sensitive, count, file }
+            InputAction::Lastlog { pattern, is_regex, case_sensitive, count, file, quiet, date, new_only, before, after }
         }
         "log" => {
             let trimmed = arg.trim();
@@ -5896,6 +5932,21 @@ mod tests {
     }
 
     #[test]
+    fn lastlog_quiet_date_new_and_context_flags() {
+        match parse_input(&state(), "/lastlog - -date -new -force -before 2 -after 3 foo") {
+            InputAction::Lastlog { pattern, quiet, date, new_only, before, after, .. } => {
+                assert_eq!((pattern.as_str(), quiet, date, new_only, before, after), ("foo", true, true, true, 2, 3));
+            }
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/lastlog -5 foo") {
+            InputAction::Lastlog { before, after, pattern, .. } => assert_eq!((pattern.as_str(), before, after), ("foo", 5, 5)),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(parse_input(&state(), "/lastlog -before x foo"), InputAction::Unknown("/lastlog -before x foo".to_string()));
+    }
+
+    #[test]
     fn ignore_and_hilight_take_irssis_regexp_spelling() {
         match parse_input(&state(), "/ignore -regexp ^bot[0-9]+$ ALL") {
             InputAction::Ignore { mask, is_regex, .. } => assert_eq!((mask.as_deref(), is_regex), (Some("^bot[0-9]+$"), true)),
@@ -7091,6 +7142,11 @@ mod tests {
                 case_sensitive: false,
                 count: None,
                 file: None,
+                quiet: false,
+                date: false,
+                new_only: false,
+                before: 0,
+                after: 0,
             }
         );
         let action = parse_input(&state(), "/lastlog");
@@ -7108,6 +7164,11 @@ mod tests {
                 case_sensitive: false,
                 count: Some(20),
                 file: None,
+                quiet: false,
+                date: false,
+                new_only: false,
+                before: 0,
+                after: 0,
             }
         );
     }
@@ -7123,6 +7184,11 @@ mod tests {
                 case_sensitive: false,
                 count: None,
                 file: None,
+                quiet: false,
+                date: false,
+                new_only: false,
+                before: 0,
+                after: 0,
             }
         );
     }
@@ -7138,6 +7204,11 @@ mod tests {
                 case_sensitive: true,
                 count: Some(5),
                 file: None,
+                quiet: false,
+                date: false,
+                new_only: false,
+                before: 0,
+                after: 0,
             }
         );
     }
