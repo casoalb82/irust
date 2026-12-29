@@ -27,7 +27,7 @@ pub mod servers;
 pub mod service_notices;
 pub mod state;
 
-pub use buffer::{now_hms, now_stamp, today, Buffer, BufferLine};
+pub use buffer::{LastlogOpts, now_hms, now_stamp, today, Buffer, BufferLine};
 pub use client::{
     contains_risky_emoji_sequence, handle_message, is_replayed_message, handle_message_with_highlight, is_ignored, is_ignored_ctx, is_ignored_in, is_ignored_reply,
 };
