@@ -436,6 +436,7 @@ pub enum InputAction {
     CycleBuffer {
         forward: bool,
     },
+    MircDcc(bool),
     SplitResize(SplitResize),
     /// `/window name <name>` -- a cosmetic display-name override for
     /// the active buffer (irssi's own `WINDOW NAME`). Never touches the
@@ -1218,6 +1219,13 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
         }
         // irssi's `cmd_unquery`: close the query with `nick`, or the
         // active one. Only ever closes a query, never a channel window.
+        "mircdcc" => {
+            let w = arg.trim().to_lowercase();
+            if w.is_empty() {
+                return InputAction::Unknown(line.to_string());
+            }
+            InputAction::MircDcc(!(w.starts_with('n') || w.starts_with("of")))
+        }
         "unquery" => {
             let nick = arg.split(' ').next().unwrap_or("");
             if nick.is_empty() {
@@ -5885,6 +5893,14 @@ mod tests {
         assert_eq!(parse_input(&state(), "/window size 12"), InputAction::SplitResize(SplitResize::Size(12)));
         assert_eq!(parse_input(&state(), "/window balance"), InputAction::SplitResize(SplitResize::Balance));
         assert_eq!(parse_input(&state(), "/window size x"), InputAction::Unknown("/window size x".to_string()));
+    }
+
+    #[test]
+    fn mircdcc_on_and_off() {
+        assert_eq!(parse_input(&state(), "/mircdcc on"), InputAction::MircDcc(true));
+        assert_eq!(parse_input(&state(), "/mircdcc OFF"), InputAction::MircDcc(false));
+        assert_eq!(parse_input(&state(), "/mircdcc no"), InputAction::MircDcc(false));
+        assert_eq!(parse_input(&state(), "/mircdcc"), InputAction::Unknown("/mircdcc".to_string()));
     }
 
     #[test]

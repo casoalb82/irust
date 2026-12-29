@@ -3249,11 +3249,18 @@ async fn run_server(
                                     let sender = dcc_sessions
                                         .lock()
                                         .await
-                                        .get(&(tag.clone(), key))
+                                        .get(&(tag.clone(), key.clone()))
                                         .map(|h| h.write_tx.clone());
                                     match sender {
                                         Some(tx) => {
-                                            let line = if irust_config::settings_net::bool_of("dcc_mirc_ctcp") {
+                                            let mirc = {
+                                                let guard = servers.lock().await;
+                                                guard
+                                                    .state(&tag)
+                                                    .and_then(|st| st.dcc_mirc.get(&key).copied())
+                                            }
+                                            .unwrap_or_else(|| irust_config::settings_net::bool_of("dcc_mirc_ctcp"));
+                                            let line = if mirc {
                                                 format!("\u{1}ACTION {text}\u{1}")
                                             } else {
                                                 format!("CTCP_MESSAGE \u{1}ACTION {text}\u{1}")
@@ -4126,6 +4133,7 @@ async fn run_server(
                         | InputAction::ScrollbackClear { .. }
                         | InputAction::CycleBuffer { .. }
                         | InputAction::SplitResize(_)
+                        | InputAction::MircDcc(_)
                         | InputAction::ScrollbackEnd
                         | InputAction::ScrollbackStatus
                         | InputAction::Foreach { .. }
@@ -5469,6 +5477,20 @@ async fn main() -> anyhow::Result<()> {
                             match guard.active_state_mut() {
                                 Some(st) => st.current_buffer_mut().push_system(msg),
                                 None => guard.push_pending_message(true, msg),
+                            }
+                        }
+                    }
+                    InputAction::MircDcc(on) => {
+                        if let Some(st) = servers.lock().await.active_state_mut() {
+                            match st.active_buffer.clone() {
+                                BufferId::Query(key) => {
+                                    st.dcc_mirc.insert(key, on);
+                                    st.current_buffer_mut().push_system(format!(
+                                        "-- mircdcc: {} CTCP framing for this DCC chat",
+                                        if on { "mIRC" } else { "irssi" }
+                                    ));
+                                }
+                                _ => st.status.push_system("-- mircdcc: only works in a DCC chat query".to_string()),
                             }
                         }
                     }

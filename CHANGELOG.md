@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- `/mircdcc on|off` per chat; framing follows what the peer sends.
 - Resize the focused split pane.
 - Chooses how many raw lines are kept (default 200).
 - The usual irssi `/window` subcommands.

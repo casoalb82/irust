@@ -68,6 +68,18 @@ pub async fn run_session(
                             .strip_prefix("CTCP_MESSAGE ")
                             .or_else(|| text.strip_prefix("CTCP_REPLY "))
                             .unwrap_or(&text);
+                        let peer_mirc = if unprefixed.len() != text.len() {
+                            Some(false)
+                        } else if text.starts_with('\u{1}') {
+                            Some(true)
+                        } else {
+                            None
+                        };
+                        if let Some(m) = peer_mirc {
+                            if let Some(st) = servers.lock().await.state_mut(&tag) {
+                                st.dcc_mirc.insert(key.clone(), m);
+                            }
+                        }
                         let action_text = unprefixed
                             .strip_prefix('\u{1}')
                             .and_then(|s| s.strip_suffix('\u{1}'))
