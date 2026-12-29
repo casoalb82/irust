@@ -949,11 +949,13 @@ pub fn handle_message_with_highlight(
                 };
                 if is_channel_target {
                     let color_index = state.nick_colors.resolve(&prefix.name);
-                    let matched_hilight = crate::highlight::find_matching_hilight(
+                    let matched_hilight = crate::highlight::find_matching_hilight_ctx(
                         &text,
                         &full_mask(prefix),
                         Some(&target),
                         hilight_entries,
+                        irust_config::levels::PUBNOTICES,
+                        &state.network_tag,
                     );
                     let highlight = mentions_us(state, &text, &target) || matched_hilight.is_some();
                     if highlight {
@@ -996,11 +998,13 @@ pub fn handle_message_with_highlight(
                     .flatten()
                 {
                     let color_index = state.nick_colors.resolve(&prefix.name);
-                    let matched_hilight = crate::highlight::find_matching_hilight(
+                    let matched_hilight = crate::highlight::find_matching_hilight_ctx(
                         &text,
                         &full_mask(prefix),
                         Some(&chan_key),
                         hilight_entries,
+                        irust_config::levels::NOTICES,
+                        &state.network_tag,
                     );
                     let highlight = mentions_us(state, &text, &chan_key) || matched_hilight.is_some();
                     if highlight {
@@ -1195,11 +1199,14 @@ pub fn handle_message_with_highlight(
                 // may match at all (a DM is MSGS, anything in a channel PUBLIC).
                 let msg_level = if is_direct { irust_config::levels::MSGS } else { irust_config::levels::PUBLIC };
                 let rules_apply = irust_config::lookandfeel::get_level("hilight_level") & msg_level != 0;
-                let matched_hilight = crate::highlight::find_matching_hilight(
+                let entry_level = msg_level | if action_text.is_some() { irust_config::levels::ACTIONS } else { 0 };
+                let matched_hilight = crate::highlight::find_matching_hilight_ctx(
                     msg_text,
                     &full_mask(prefix),
                     channel_ctx,
                     if rules_apply { hilight_entries } else { &[] },
+                    entry_level,
+                    &state.network_tag,
                 );
                 let highlight =
                     is_direct || mentions_us(state, msg_text, &target) || matched_hilight.is_some();

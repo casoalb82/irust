@@ -258,6 +258,7 @@ pub struct ClientState {
     pub own_modes: String,
     pub own_userhost: Option<String>,
     pub server_version: Option<String>,
+    pub network_tag: String,
     /// Set/cleared by `/away`, or by the silent self-`/whois` on
     /// connect syncing it from whatever ZNC's own persistent
     /// connection already had -- matches irssi's `{sbaway $A}`
@@ -382,6 +383,7 @@ impl ClientState {
             own_modes: String::new(),
             own_userhost: None,
             server_version: None,
+            network_tag: String::new(),
             away: false,
             away_reason: None,
             last_privmsg_from: None,
@@ -455,6 +457,7 @@ impl ClientState {
             own_modes: String::new(),
             own_userhost: None,
             server_version: None,
+            network_tag: String::new(),
             away: false,
             away_reason: None,
             last_privmsg_from: None,

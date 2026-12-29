@@ -549,6 +549,8 @@ pub enum InputAction {
         color: Option<String>,
         actcolor: Option<String>,
         priority: Option<i32>,
+        level: u32,
+        network: Option<String>,
     },
     /// `/dehilight <id>|<word>` -- same indexing convention as
     /// `Unignore`.
@@ -2454,9 +2456,13 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                     color: None,
                     actcolor: None,
                     priority: None,
+                    level: 0,
+                    network: None,
                 };
             }
             let mut parts = trimmed.split_whitespace();
+            let mut level = 0u32;
+            let mut network: Option<String> = None;
             let mut is_regex = false;
             let mut is_mask = false;
             let mut match_case = false;
@@ -2479,7 +2485,21 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                         match_case = true;
                         next = parts.next().unwrap_or("");
                     }
-                    "-word" => {
+                    "-word" | "-full" | "-line" | "-nick" => {
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-level" => {
+                        let Some(lv) = parts.next() else { return InputAction::Unknown(line.to_string()) };
+                        let (bits, bad) = irust_config::levels::level2bits_checked(&lv.replace(',', " "));
+                        if bad || bits == 0 {
+                            return InputAction::Unknown(line.to_string());
+                        }
+                        level = bits;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-network" => {
+                        let Some(tag) = parts.next() else { return InputAction::Unknown(line.to_string()) };
+                        network = Some(tag.to_string());
                         next = parts.next().unwrap_or("");
                     }
                     "-channels" => {
@@ -2517,7 +2537,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 // entry that will never match anything.
                 return InputAction::Unknown(line.to_string());
             }
-            InputAction::Hilight { pattern: Some(pattern), is_regex, is_mask, match_case, channels, color, actcolor, priority }
+            InputAction::Hilight { pattern: Some(pattern), is_regex, is_mask, match_case, channels, color, actcolor, priority, level, network }
         }
         "dehilight" => {
             let word = arg.trim();
@@ -5897,6 +5917,23 @@ mod tests {
     }
 
     #[test]
+    fn hilight_level_network_and_the_noop_flags_parse() {
+        match parse_input(&state(), "/hilight -level public,actions -network libera -line -nick -full urgent") {
+            InputAction::Hilight { pattern, level, network, .. } => {
+                assert_eq!(pattern.as_deref(), Some("urgent"));
+                assert_eq!(level, irust_config::levels::PUBLIC | irust_config::levels::ACTIONS);
+                assert_eq!(network.as_deref(), Some("libera"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            parse_input(&state(), "/hilight -level nonsense urgent"),
+            InputAction::Unknown("/hilight -level nonsense urgent".to_string())
+        );
+        assert_eq!(parse_input(&state(), "/hilight -network"), InputAction::Unknown("/hilight -network".to_string()));
+    }
+
+    #[test]
     fn ignore_pattern_full_network_parse_like_irssi() {
         match parse_input(&state(), "/ignore -full -network libera -pattern spam bob msgs") {
             InputAction::Ignore { mask, levels, pattern, fullword, network, .. } => {
@@ -6180,6 +6217,8 @@ mod tests {
                 color: None,
                 actcolor: None,
                 priority: None,
+                level: 0,
+                network: None,
             }
         );
     }
@@ -6198,6 +6237,8 @@ mod tests {
                 color: None,
                 actcolor: None,
                 priority: None,
+                level: 0,
+                network: None,
             }
         );
     }
@@ -6216,6 +6257,8 @@ mod tests {
                 color: None,
                 actcolor: None,
                 priority: None,
+                level: 0,
+                network: None,
             }
         );
     }
@@ -6234,6 +6277,8 @@ mod tests {
                 color: Some("203".to_string()),
                 actcolor: None,
                 priority: None,
+                level: 0,
+                network: None,
             }
         );
     }
@@ -6260,6 +6305,8 @@ mod tests {
                 color: None,
                 actcolor: Some("yellow".to_string()),
                 priority: Some(5),
+                level: 0,
+                network: None,
             }
         );
     }
@@ -6278,6 +6325,8 @@ mod tests {
                 color: None,
                 actcolor: None,
                 priority: Some(-3),
+                level: 0,
+                network: None,
             }
         );
     }
