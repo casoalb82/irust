@@ -1774,6 +1774,9 @@ fn mentions_us(state: &ClientState, text: &str, channel: &str) -> bool {
 }
 
 fn server_time_hms(msg: &RawMessage) -> Option<String> {
+    if !irust_config::settings_net::bool_of("show_server_time") {
+        return None;
+    }
     let raw = msg.tags.get("time")?.as_deref()?;
     let dt = chrono::DateTime::parse_from_rfc3339(raw).ok()?;
     Some(dt.with_timezone(&chrono::Local).format(&irust_config::lookandfeel::timestamp_format()).to_string())
