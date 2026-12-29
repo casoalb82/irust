@@ -4,6 +4,18 @@ A terminal IRC client written in Rust. I wrote it for [ChatNet](https://chatnet.
 but it works on any IRC network. The commands follow irssi closely, so if you
 know irssi you already know most of it.
 
+![irust in a terminal: a channel with its nicklist, window bar and status line](docs/screenshot.png)
+
+**Try it** (needs a C compiler, `cmake` and Rust):
+
+```bash
+cargo install --git https://github.com/casoalb82/irust irust
+irust
+```
+
+Then `/network add mynetwork irc.example.org -nick yournick` and `/connect mynetwork`.
+If you like it, a star helps other people find it.
+
 ## What it does
 
 - **Commands:** messaging, channels, moderation, whois/who/list, windows,
