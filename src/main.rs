@@ -5823,19 +5823,10 @@ async fn main() -> anyhow::Result<()> {
                                         items.push(format!("[{}{}]", prefix.unwrap_or(' '), e.nick));
                                     }
                                 }
-                                let width = match irust_config::settings_net::int_of("names_max_width") {
-                                    w if w > 0 => w as usize,
-                                    _ => 100,
-                                };
+                                let width = irust_config::settings_net::int_of("names_max_width").max(0) as usize;
                                 let max_cols = irust_config::settings_net::int_of("names_max_columns").max(0) as usize;
-                                let cell = items.iter().map(|i| i.chars().count()).max().unwrap_or(0) + 1;
-                                let mut cols = (width / cell.max(1)).max(1);
-                                if max_cols > 0 {
-                                    cols = cols.min(max_cols);
-                                }
-                                for chunk in items.chunks(cols) {
-                                    let row: String = chunk.iter().map(|i| format!("{i:<cell$}")).collect();
-                                    chan.buffer.push_system_topic(format!("-- irust: {}", row.trim_end()));
+                                for row in irust_core::nicklist::names_rows(&items, width, max_cols) {
+                                    chan.buffer.push_system_topic(format!("-- irust: {row}"));
                                 }
                             }
                             chan.buffer.push_system_topic(format!(

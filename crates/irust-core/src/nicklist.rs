@@ -1037,3 +1037,32 @@ mod tests {
         );
     }
 }
+
+pub fn names_rows(items: &[String], width: usize, max_cols: usize) -> Vec<String> {
+    let width = if width == 0 { 100 } else { width };
+    let cell = items.iter().map(|i| i.chars().count()).max().unwrap_or(0) + 1;
+    let mut cols = (width / cell.max(1)).max(1);
+    if max_cols > 0 {
+        cols = cols.min(max_cols);
+    }
+    items
+        .chunks(cols)
+        .map(|chunk| chunk.iter().map(|i| format!("{i:<cell$}")).collect::<String>().trim_end().to_string())
+        .collect()
+}
+
+#[cfg(test)]
+mod names_rows_tests {
+    use super::names_rows;
+
+    #[test]
+    fn rows_respect_max_columns_and_width() {
+        let items: Vec<String> = ["[@a]", "[+bb]", "[ c]", "[ dd]", "[ e]"].iter().map(|s| s.to_string()).collect();
+        let rows = names_rows(&items, 100, 2);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0], "[@a]  [+bb]");
+        assert_eq!(names_rows(&items, 12, 0).len(), 3);
+        assert_eq!(names_rows(&items, 100, 0).len(), 1);
+        assert!(names_rows(&[], 100, 6).is_empty());
+    }
+}
