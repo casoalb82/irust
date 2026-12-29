@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- `/exec` runs in the background with `-out`, `-msg`, `-notice`, `-name`, `-in`, `-close` and signals.
 - Move between split panes from the keyboard.
 - Level filters, window selection, match counting and a guard before very long output.
 - `-before`, `-after`, `-N`, `-date`, `-new`, `-force` and `-` for no header.

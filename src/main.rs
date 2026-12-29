@@ -483,7 +483,15 @@ fn cmd_detail_for(cmd: &str) -> Option<Vec<String>> {
         ),
         "set" => (&["/set [key] [value]  - no args: list settings; key only: show its value"], Some("/set nickcolors on")),
         "toggle" => (&["/toggle <key> [on|off]  - no value: flips the current on/off setting"], Some("/toggle bell")),
-        "exec" => (&["/exec <shell command>  - output is echoed into the active buffer"], Some("/exec uptime")),
+        "exec" => (
+            &[
+                "/exec [-] [-nosh] [-out | -msg <target> | -notice <target>] [-name <name>] [-window] <command>  - runs in the background",
+                "  no arguments: list the running processes (%0, %1 ... or the -name)",
+                "  -in <id> <text>: send text to its stdin   -<SIGNAL> <id>: signal it (e.g. -TERM %0)   -close <id>: detach",
+                "  -: no \"terminated\" notice.  -out sends the output to the active channel/query, -msg/-notice to a target",
+            ],
+            Some("/exec -msg #chatnet uptime"),
+        ),
         "echo" => (&["/echo <text>  - local only, printed into the active buffer"], Some("/echo testing 1 2 3")),
         "beep" => (&["/beep  - rings the terminal bell right now, regardless of /set bell"], None),
         "cat" => (&["/cat <file>  - dumps a local text file into the active buffer"], Some("/cat ~/notes.txt")),
@@ -1130,6 +1138,248 @@ async fn active_channel_name(servers: &Arc<Mutex<Servers>>, tag: &str) -> Option
     match &st.active_buffer {
         BufferId::Channel(key) => st.channels.get(key).map(|c| c.display_name.clone()),
         BufferId::Status | BufferId::Query(_) | BufferId::Empty(_) => None,
+    }
+}
+
+struct ExecProc {
+    id: usize,
+    name: Option<String>,
+    command: String,
+    pid: u32,
+    stdin: mpsc::UnboundedSender<String>,
+}
+
+static EXEC_PROCS: std::sync::Mutex<Vec<ExecProc>> = std::sync::Mutex::new(Vec::new());
+static EXEC_NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn exec_find(procs: &[ExecProc], who: &str) -> Option<usize> {
+    let num = who.strip_prefix('%').unwrap_or(who).parse::<usize>().ok();
+    procs.iter().position(|p| Some(p.id) == num || p.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(who)))
+}
+
+enum ExecDest {
+    Local(BufferId),
+    Privmsg(String, BufferId),
+    Notice(String, BufferId),
+}
+
+fn echo_buffer_for(target: &str) -> BufferId {
+    if target.starts_with(['#', '&']) {
+        BufferId::Channel(target.to_lowercase())
+    } else {
+        BufferId::Query(target.to_lowercase())
+    }
+}
+
+async fn exec_deliver(
+    dest: &ExecDest,
+    line: String,
+    servers: &Arc<Mutex<Servers>>,
+    tag: &str,
+    action_tx: &mpsc::UnboundedSender<InputAction>,
+    redraw_tx: &mpsc::UnboundedSender<()>,
+) {
+    match dest {
+        ExecDest::Local(id) => {
+            if let Some(st) = servers.lock().await.state_mut(tag) {
+                if let Some(buf) = st.buffer_mut(id) {
+                    buf.push_system(line);
+                }
+            }
+            let _ = redraw_tx.send(());
+        }
+        ExecDest::Privmsg(target, echo) => {
+            if !line.trim().is_empty() {
+                let _ = action_tx.send(InputAction::SendMessage { target: target.clone(), text: line, echo_buffer: echo.clone() });
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        }
+        ExecDest::Notice(target, echo) => {
+            if !line.trim().is_empty() {
+                let _ = action_tx.send(InputAction::Notice { target: target.clone(), text: line, echo_buffer: echo.clone() });
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        }
+    }
+}
+
+async fn exec_run(
+    spec: irust_core::ExecSpec,
+    servers: Arc<Mutex<Servers>>,
+    tag: String,
+    action_tx: mpsc::UnboundedSender<InputAction>,
+    redraw_tx: mpsc::UnboundedSender<()>,
+) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    let (active, active_target) = match servers.lock().await.state(&tag) {
+        Some(st) => {
+            let target = match &st.active_buffer {
+                BufferId::Channel(k) => st.channels.get(k).map(|c| c.buffer.name.clone()),
+                BufferId::Query(k) => st.query_buffers.get(k).map(|b| b.name.clone()),
+                _ => None,
+            };
+            (st.active_buffer.clone(), target)
+        }
+        None => return,
+    };
+    let say = |text: String| {
+        let servers = servers.clone();
+        let tag = tag.clone();
+        let active = active.clone();
+        let redraw_tx = redraw_tx.clone();
+        async move {
+            if let Some(st) = servers.lock().await.state_mut(&tag) {
+                if let Some(buf) = st.buffer_mut(&active) {
+                    buf.push_system(text);
+                }
+            }
+            let _ = redraw_tx.send(());
+        }
+    };
+
+    if spec.list {
+        let lines: Vec<String> = {
+            let procs = EXEC_PROCS.lock().unwrap();
+            if procs.is_empty() {
+                vec!["-- exec: no running processes".to_string()]
+            } else {
+                procs
+                    .iter()
+                    .map(|p| {
+                        format!(
+                            "-- exec: [%{}]{} {} (pid {})",
+                            p.id,
+                            p.name.as_ref().map(|n| format!(" {n}:")).unwrap_or_default(),
+                            p.command,
+                            p.pid
+                        )
+                    })
+                    .collect()
+            }
+        };
+        for l in lines {
+            say(l).await;
+        }
+        return;
+    }
+    if let Some(who) = &spec.close {
+        let removed = {
+            let mut procs = EXEC_PROCS.lock().unwrap();
+            exec_find(&procs, who).map(|i| procs.remove(i))
+        };
+        say(match removed {
+            Some(p) => format!("-- exec: detached from [%{}] {}", p.id, p.command),
+            None => format!("-- exec: no such process: {who}"),
+        })
+        .await;
+        return;
+    }
+    if let Some((who, text)) = &spec.input {
+        let sent = {
+            let procs = EXEC_PROCS.lock().unwrap();
+            exec_find(&procs, who).map(|i| procs[i].stdin.send(text.clone()).is_ok())
+        };
+        if sent != Some(true) {
+            say(format!("-- exec: no such process: {who}")).await;
+        }
+        return;
+    }
+    if let Some((sig, who)) = &spec.signal {
+        let pid = {
+            let procs = EXEC_PROCS.lock().unwrap();
+            exec_find(&procs, who).map(|i| procs[i].pid)
+        };
+        match pid {
+            Some(pid) => {
+                let ok = std::process::Command::new("kill")
+                    .arg(format!("-{sig}"))
+                    .arg(pid.to_string())
+                    .status()
+                    .is_ok_and(|s| s.success());
+                say(if ok { format!("-- exec: sent {sig} to pid {pid}") } else { format!("-- exec: couldn't send {sig} to pid {pid}") }).await;
+            }
+            None => say(format!("-- exec: no such process: {who}")).await,
+        }
+        return;
+    }
+
+    let dest = if let Some(t) = &spec.msg {
+        ExecDest::Privmsg(t.clone(), echo_buffer_for(t))
+    } else if let Some(t) = &spec.notice {
+        ExecDest::Notice(t.clone(), echo_buffer_for(t))
+    } else if spec.out && !spec.window {
+        match &active_target {
+            Some(t) => ExecDest::Privmsg(t.clone(), active.clone()),
+            None => ExecDest::Local(active.clone()),
+        }
+    } else {
+        ExecDest::Local(active.clone())
+    };
+
+    let mut cmd = if spec.nosh {
+        let mut words = spec.command.split_whitespace();
+        let Some(prog) = words.next() else { return };
+        let mut c = tokio::process::Command::new(prog);
+        c.args(words);
+        c
+    } else {
+        let mut c = tokio::process::Command::new("sh");
+        c.arg("-c").arg(&spec.command);
+        c
+    };
+    cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            say(format!("-- exec: couldn't run '{}': {e}", spec.command)).await;
+            return;
+        }
+    };
+    let pid = child.id().unwrap_or(0);
+    let id = EXEC_NEXT_ID.fetch_add(1, Ordering::SeqCst);
+    let (stdin_tx, mut stdin_rx) = mpsc::unbounded_channel::<String>();
+    EXEC_PROCS.lock().unwrap().push(ExecProc { id, name: spec.name.clone(), command: spec.command.clone(), pid, stdin: stdin_tx });
+
+    if let Some(mut stdin) = child.stdin.take() {
+        tokio::spawn(async move {
+            while let Some(text) = stdin_rx.recv().await {
+                if stdin.write_all(format!("{text}\n").as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    let dest = Arc::new(dest);
+    let mut readers = Vec::new();
+    if let Some(out) = child.stdout.take() {
+        let (dest, servers, tag, action_tx, redraw_tx) = (dest.clone(), servers.clone(), tag.clone(), action_tx.clone(), redraw_tx.clone());
+        readers.push(tokio::spawn(async move {
+            let mut lines = tokio::io::BufReader::new(out).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                exec_deliver(&dest, line, &servers, &tag, &action_tx, &redraw_tx).await;
+            }
+        }));
+    }
+    if let Some(err) = child.stderr.take() {
+        let (dest, servers, tag, action_tx, redraw_tx) = (dest.clone(), servers.clone(), tag.clone(), action_tx.clone(), redraw_tx.clone());
+        readers.push(tokio::spawn(async move {
+            let mut lines = tokio::io::BufReader::new(err).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                exec_deliver(&dest, line, &servers, &tag, &action_tx, &redraw_tx).await;
+            }
+        }));
+    }
+    let status = child.wait().await;
+    for r in readers {
+        let _ = r.await;
+    }
+    EXEC_PROCS.lock().unwrap().retain(|p| p.id != id);
+    if !spec.quiet {
+        let how = match status {
+            Ok(s) => s.code().map(|c| format!("exit status {c}")).unwrap_or_else(|| "killed by a signal".to_string()),
+            Err(e) => format!("error: {e}"),
+        };
+        say(format!("-- exec: process [%{id}] ({}) terminated with {how}", spec.command)).await;
     }
 }
 
@@ -4258,6 +4508,7 @@ async fn run_server(
                         | InputAction::Format { .. }
                         | InputAction::Recode(_)
                         | InputAction::Exec(_)
+                        | InputAction::ExecRun(_)
                         | InputAction::Uptime
                         | InputAction::ClientVersion
                         | InputAction::Completion { .. }
@@ -6193,36 +6444,16 @@ async fn main() -> anyhow::Result<()> {
                         let status = "-- layout: reset -- startup will use config.toml's autojoin again".to_string();
                         push_status_or_pending(&servers, active_tag.as_deref(), status).await;
                     }
-                    InputAction::Exec(command) => {
-                        let output = tokio::process::Command::new("sh")
-                            .arg("-c")
-                            .arg(&command)
-                            .output()
-                            .await;
-                        let mut lines: Vec<String> = match output {
-                            Ok(out) => {
-                                let mut lines: Vec<String> = String::from_utf8_lossy(&out.stdout)
-                                    .lines()
-                                    .map(|l| format!("-- {l}"))
-                                    .collect();
-                                lines.extend(
-                                    String::from_utf8_lossy(&out.stderr)
-                                        .lines()
-                                        .map(|l| format!("-- stderr: {l}")),
-                                );
-                                if !out.status.success() {
-                                    lines.push(format!("-- exec: {command} exited with {}", out.status));
-                                }
-                                lines
-                            }
-                            Err(err) => vec![format!("-- exec: couldn't run '{command}': {err}")],
+                    InputAction::Exec(_) | InputAction::ExecRun(_) => {
+                        let spec = match action {
+                            InputAction::Exec(command) => irust_core::ExecSpec { command, ..Default::default() },
+                            InputAction::ExecRun(spec) => *spec,
+                            _ => unreachable!(),
                         };
-                        if lines.is_empty() {
-                            lines.push("-- exec: (no output)".to_string());
-                        }
-                        if let Some(tag) = &active_tag {
-                            for line in lines {
-                                push_status(&servers, tag, line).await;
+                        if let Some(tag) = active_tag.clone() {
+                            let action_tx = server_channels.lock().await.get(&tag).cloned();
+                            if let Some(action_tx) = action_tx {
+                                tokio::spawn(exec_run(spec, servers.clone(), tag, action_tx, redraw_tx.clone()));
                             }
                         }
                     }

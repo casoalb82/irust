@@ -157,6 +157,24 @@ fn parse_network_flags<'a>(
 }
 
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExecSpec {
+    pub command: String,
+    pub out: bool,
+    pub msg: Option<String>,
+    pub notice: Option<String>,
+    pub name: Option<String>,
+    pub nosh: bool,
+    pub quiet: bool,
+    pub window: bool,
+    pub interactive: bool,
+    pub level: Option<String>,
+    pub close: Option<String>,
+    pub input: Option<(String, String)>,
+    pub signal: Option<(String, String)>,
+    pub list: bool,
+}
+
 /// What typing Enter on a line of user input should result in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InputAction {
@@ -493,6 +511,7 @@ pub enum InputAction {
     },
     Recode(RecodeSub),
     Exec(String),
+    ExecRun(Box<ExecSpec>),
     Echo(String),
     /// Echoes a warning locally, then still sends `command rest` to the
     /// server. `/sconnect` asks a
@@ -2416,10 +2435,82 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             }
         }
         "exec" => {
-            if arg.is_empty() {
+            let trimmed = arg.trim();
+            if trimmed.is_empty() {
+                return InputAction::ExecRun(Box::new(ExecSpec { list: true, ..Default::default() }));
+            }
+            if !trimmed.starts_with('-') {
+                return InputAction::Exec(trimmed.to_string());
+            }
+            let mut spec = ExecSpec::default();
+            let mut rest = trimmed;
+            loop {
+                let (tok, after) = match rest.split_once(char::is_whitespace) {
+                    Some((t, a)) => (t, a.trim_start()),
+                    None => (rest, ""),
+                };
+                if !tok.starts_with('-') || tok.len() == 0 {
+                    break;
+                }
+                let name = &tok[1..];
+                match name.to_lowercase().as_str() {
+                    "" | "quiet" => spec.quiet = true,
+                    "nosh" => spec.nosh = true,
+                    "out" => spec.out = true,
+                    "window" => spec.window = true,
+                    "interactive" => spec.interactive = true,
+                    "msg" | "notice" | "name" | "level" | "close" => {
+                        let (val, more) = match after.split_once(char::is_whitespace) {
+                            Some((v, m)) => (v, m.trim_start()),
+                            None => (after, ""),
+                        };
+                        if val.is_empty() {
+                            return InputAction::Unknown(line.to_string());
+                        }
+                        match name.to_lowercase().as_str() {
+                            "msg" => spec.msg = Some(val.to_string()),
+                            "notice" => spec.notice = Some(val.to_string()),
+                            "name" => spec.name = Some(val.to_string()),
+                            "level" => spec.level = Some(val.to_string()),
+                            _ => spec.close = Some(val.to_string()),
+                        }
+                        rest = more;
+                        continue;
+                    }
+                    "in" => {
+                        let (id, more) = match after.split_once(char::is_whitespace) {
+                            Some((v, m)) => (v, m.trim_start()),
+                            None => (after, ""),
+                        };
+                        if id.is_empty() || more.is_empty() {
+                            return InputAction::Unknown(line.to_string());
+                        }
+                        spec.input = Some((id.to_string(), more.to_string()));
+                        return InputAction::ExecRun(Box::new(spec));
+                    }
+                    other if other.chars().all(|c| c.is_ascii_alphanumeric()) && !other.is_empty() => {
+                        let (id, _) = match after.split_once(char::is_whitespace) {
+                            Some((v, m)) => (v, m),
+                            None => (after, ""),
+                        };
+                        if id.is_empty() {
+                            return InputAction::Unknown(line.to_string());
+                        }
+                        spec.signal = Some((other.to_uppercase(), id.to_string()));
+                        return InputAction::ExecRun(Box::new(spec));
+                    }
+                    _ => return InputAction::Unknown(line.to_string()),
+                }
+                rest = after;
+            }
+            if spec.close.is_some() {
+                return InputAction::ExecRun(Box::new(spec));
+            }
+            if rest.is_empty() {
                 return InputAction::Unknown(line.to_string());
             }
-            InputAction::Exec(arg.to_string())
+            spec.command = rest.to_string();
+            InputAction::ExecRun(Box::new(spec))
         }
         "uptime" => InputAction::Uptime,
         "clientversion" => InputAction::ClientVersion,
@@ -6653,9 +6744,45 @@ mod tests {
     }
 
     #[test]
-    fn exec_with_no_argument_is_unknown() {
-        let action = parse_input(&state(), "/exec");
-        assert_eq!(action, InputAction::Unknown("/exec".to_string()));
+    fn exec_with_no_argument_lists_the_processes() {
+        match parse_input(&state(), "/exec") {
+            InputAction::ExecRun(spec) => assert!(spec.list),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn exec_takes_irssis_options() {
+        match parse_input(&state(), "/exec -name ls1 -msg #chan -nosh - ls -l") {
+            InputAction::ExecRun(sp) => {
+                assert_eq!(sp.name.as_deref(), Some("ls1"));
+                assert_eq!(sp.msg.as_deref(), Some("#chan"));
+                assert!(sp.nosh && sp.quiet);
+                assert_eq!(sp.command, "ls -l");
+            }
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/exec -out cat /etc/hostname | head") {
+            InputAction::ExecRun(sp) => assert!(sp.out && sp.command == "cat /etc/hostname | head"),
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/exec -close %0") {
+            InputAction::ExecRun(sp) => assert_eq!(sp.close.as_deref(), Some("%0")),
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/exec -in %0 hello there") {
+            InputAction::ExecRun(sp) => assert_eq!(sp.input, Some(("%0".to_string(), "hello there".to_string()))),
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/exec -TERM job") {
+            InputAction::ExecRun(sp) => assert_eq!(sp.signal, Some(("TERM".to_string(), "job".to_string()))),
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/exec") {
+            InputAction::ExecRun(sp) => assert!(sp.list),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(parse_input(&state(), "/exec -msg"), InputAction::Unknown("/exec -msg".to_string()));
     }
 
     #[test]

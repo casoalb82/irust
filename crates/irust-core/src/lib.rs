@@ -33,7 +33,7 @@ pub use client::{
 };
 pub use eval::{eval_commands, EvalContext};
 pub use highlight::mentions_nick;
-pub use input::{parse_input, ChannelSetupAction, NetworkExtras, FormatMode, InputAction, LogToggle, RecodeSub};
+pub use input::{parse_input, ExecSpec, ChannelSetupAction, NetworkExtras, FormatMode, InputAction, LogToggle, RecodeSub};
 pub use keybind::{is_valid_action, normalize_key_name, BINDABLE_ACTIONS, DEFAULT_KEYBINDS};
 pub use mirc::{parse_mirc, MircStyle, Segment as MircSegment};
 pub use nickcolor::NickColors;
