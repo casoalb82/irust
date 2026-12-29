@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- Level filters, window selection, match counting and a guard before very long output.
 - `-before`, `-after`, `-N`, `-date`, `-new`, `-force` and `-` for no header.
 - Highlights can be limited by message level and network.
 - Ignore by message text and per network, as in irssi.

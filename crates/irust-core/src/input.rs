@@ -624,6 +624,13 @@ pub enum InputAction {
         new_only: bool,
         before: usize,
         after: usize,
+        clear: bool,
+        away_only: bool,
+        window: Option<String>,
+        level: u32,
+        count_only: bool,
+        force: bool,
+        start: usize,
     },
     Log {
         action: LogToggle,
@@ -1670,24 +1677,31 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
         }
         "lastlog" => {
             let trimmed = arg.trim();
-            if trimmed.is_empty() {
-                return InputAction::Unknown(line.to_string());
-            }
             let mut parts = trimmed.split_whitespace();
             let mut is_regex = false;
             let mut case_sensitive = false;
             let mut whole_word = false;
             let mut count_flag: Option<usize> = None;
+            let mut count_only = false;
             let mut file: Option<String> = None;
             let (mut quiet, mut date, mut new_only, mut before, mut after) = (false, false, false, 0usize, 0usize);
+            let (mut clear, mut away_only) = (false, false);
+            let mut window: Option<String> = None;
+            let mut level = 0u32;
+            let mut any_option = false;
+            let mut force = false;
             let mut next = parts.next().unwrap_or("");
             loop {
+                if next.starts_with('-') && next.len() > 1 || next == "-" {
+                    any_option = true;
+                }
                 match next {
                     "-" => {
                         quiet = true;
                         next = parts.next().unwrap_or("");
                     }
                     "-force" => {
+                        force = true;
                         next = parts.next().unwrap_or("");
                     }
                     "-date" => {
@@ -1698,16 +1712,39 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                         new_only = true;
                         next = parts.next().unwrap_or("");
                     }
-                    "-before" | "-after" => {
-                        let which_before = next == "-before";
-                        match parts.next().and_then(|n| n.parse::<usize>().ok()) {
-                            Some(n) if which_before => before = n,
-                            Some(n) => after = n,
+                    "-away" => {
+                        away_only = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-clear" => {
+                        clear = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-window" => {
+                        match parts.next() {
+                            Some(w) => window = Some(w.to_string()),
                             None => return InputAction::Unknown(line.to_string()),
                         }
                         next = parts.next().unwrap_or("");
                     }
-                    n if n.len() > 1 && n[1..].bytes().all(|b| b.is_ascii_digit()) && n.starts_with('-') => {
+                    "-before" | "-after" | "-a" => {
+                        let which_before = next == "-before";
+                        let mut peek = parts.clone();
+                        let n = match peek.next().and_then(|n| n.parse::<usize>().ok()) {
+                            Some(n) => {
+                                parts.next();
+                                n
+                            }
+                            None => 3,
+                        };
+                        if which_before {
+                            before = n;
+                        } else {
+                            after = n;
+                        }
+                        next = parts.next().unwrap_or("");
+                    }
+                    n if n.len() > 1 && n.starts_with('-') && n[1..].bytes().all(|b| b.is_ascii_digit()) => {
                         let around = n[1..].parse::<usize>().unwrap_or(0);
                         before = around;
                         after = around;
@@ -1729,14 +1766,26 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                         next = parts.next().unwrap_or("");
                     }
                     "-count" => {
-                        match parts.next().and_then(|n| n.parse::<usize>().ok()) {
-                            Some(n) => count_flag = Some(n),
-                            None => return InputAction::Unknown(line.to_string()),
+                        let mut peek = parts.clone();
+                        match peek.next().and_then(|n| n.parse::<usize>().ok()) {
+                            Some(n) => {
+                                parts.next();
+                                count_flag = Some(n);
+                            }
+                            None => count_only = true,
                         }
                         next = parts.next().unwrap_or("");
                     }
                     "-case" => {
                         case_sensitive = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    n if n.len() > 1 && n.starts_with('-') => {
+                        let bits = irust_config::levels::level_get(&n[1..]);
+                        if bits == 0 {
+                            return InputAction::Unknown(line.to_string());
+                        }
+                        level |= bits;
                         next = parts.next().unwrap_or("");
                     }
                     _ => break,
@@ -1747,30 +1796,55 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 rest_tokens.push(next);
             }
             rest_tokens.extend(parts);
-            if rest_tokens.is_empty() {
+            if rest_tokens.is_empty() && !any_option {
                 return InputAction::Unknown(line.to_string());
             }
-            // Irssi's own trailing-number convention: the LAST token, if
-            // it parses as a plain integer AND there's still at least
-            // one token left for the pattern itself, is a result-count
-            // cap rather than part of the pattern.
-            let (count, pattern_tokens): (Option<usize>, &[&str]) = match rest_tokens.split_last() {
-                Some((last, init)) if !init.is_empty() && last.parse::<usize>().is_ok() => {
-                    (last.parse::<usize>().ok(), init)
+            let mut tail: Vec<usize> = Vec::new();
+            let mut pattern_len = rest_tokens.len();
+            while pattern_len > 1 && tail.len() < 2 {
+                match rest_tokens[pattern_len - 1].parse::<usize>() {
+                    Ok(n) => {
+                        tail.insert(0, n);
+                        pattern_len -= 1;
+                    }
+                    Err(_) => break,
                 }
-                _ => (None, &rest_tokens),
+            }
+            let (count, start) = match tail.as_slice() {
+                [] => (None, 0),
+                [c] => (Some(*c), 0),
+                [c, st] => (Some(*c), *st),
+                _ => (None, 0),
             };
             let count = count_flag.or(count);
-            let mut pattern = pattern_tokens.join(" ");
+            let mut pattern = rest_tokens[..pattern_len].join(" ");
             if is_regex && !crate::nicklist::is_valid_regex(&pattern) {
                 return InputAction::Unknown(line.to_string());
             }
-            if whole_word {
+            if whole_word && !pattern.is_empty() {
                 let body = if is_regex { format!("(?:{pattern})") } else { regex::escape(&pattern) };
                 pattern = format!("{}\\b{body}\\b", if case_sensitive { "" } else { "(?i)" });
                 is_regex = true;
             }
-            InputAction::Lastlog { pattern, is_regex, case_sensitive, count, file, quiet, date, new_only, before, after }
+            InputAction::Lastlog {
+                pattern,
+                is_regex,
+                case_sensitive,
+                count,
+                file,
+                quiet,
+                date,
+                new_only,
+                before,
+                after,
+                clear,
+                away_only,
+                window,
+                level,
+                count_only,
+                force,
+                start,
+            }
         }
         "log" => {
             let trimmed = arg.trim();
@@ -5892,7 +5966,10 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        assert_eq!(parse_input(&state(), "/lastlog -count x foo"), InputAction::Unknown("/lastlog -count x foo".to_string()));
+        match parse_input(&state(), "/lastlog -count x foo") {
+            InputAction::Lastlog { count_only, pattern, .. } => assert!(count_only && pattern == "x foo"),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
@@ -5932,6 +6009,29 @@ mod tests {
     }
 
     #[test]
+    fn lastlog_clear_away_window_level_count_and_start() {
+        match parse_input(&state(), "/lastlog -clear -away -window 3 -joins -hilight foo 10 5") {
+            InputAction::Lastlog { pattern, clear, away_only, window, level, count, start, .. } => {
+                assert_eq!(pattern, "foo");
+                assert!(clear && away_only);
+                assert_eq!(window.as_deref(), Some("3"));
+                assert_eq!(level, irust_config::levels::JOINS | irust_config::levels::HILIGHT);
+                assert_eq!((count, start), (Some(10), 5));
+            }
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/lastlog -count foo") {
+            InputAction::Lastlog { count_only, pattern, .. } => assert!(count_only && pattern == "foo"),
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/lastlog -clear") {
+            InputAction::Lastlog { clear, pattern, .. } => assert!(clear && pattern.is_empty()),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(parse_input(&state(), "/lastlog -nosuchlevel foo"), InputAction::Unknown("/lastlog -nosuchlevel foo".to_string()));
+    }
+
+    #[test]
     fn lastlog_quiet_date_new_and_context_flags() {
         match parse_input(&state(), "/lastlog - -date -new -force -before 2 -after 3 foo") {
             InputAction::Lastlog { pattern, quiet, date, new_only, before, after, .. } => {
@@ -5943,7 +6043,10 @@ mod tests {
             InputAction::Lastlog { before, after, pattern, .. } => assert_eq!((pattern.as_str(), before, after), ("foo", 5, 5)),
             other => panic!("{other:?}"),
         }
-        assert_eq!(parse_input(&state(), "/lastlog -before x foo"), InputAction::Unknown("/lastlog -before x foo".to_string()));
+        match parse_input(&state(), "/lastlog -before foo") {
+            InputAction::Lastlog { before, after, pattern, .. } => assert_eq!((pattern.as_str(), before, after), ("foo", 3, 0)),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
@@ -7147,6 +7250,13 @@ mod tests {
                 new_only: false,
                 before: 0,
                 after: 0,
+                clear: false,
+                away_only: false,
+                window: None,
+                level: 0,
+                count_only: false,
+                force: false,
+                start: 0,
             }
         );
         let action = parse_input(&state(), "/lastlog");
@@ -7169,6 +7279,13 @@ mod tests {
                 new_only: false,
                 before: 0,
                 after: 0,
+                clear: false,
+                away_only: false,
+                window: None,
+                level: 0,
+                count_only: false,
+                force: false,
+                start: 0,
             }
         );
     }
@@ -7189,6 +7306,13 @@ mod tests {
                 new_only: false,
                 before: 0,
                 after: 0,
+                clear: false,
+                away_only: false,
+                window: None,
+                level: 0,
+                count_only: false,
+                force: false,
+                start: 0,
             }
         );
     }
@@ -7209,6 +7333,13 @@ mod tests {
                 new_only: false,
                 before: 0,
                 after: 0,
+                clear: false,
+                away_only: false,
+                window: None,
+                level: 0,
+                count_only: false,
+                force: false,
+                start: 0,
             }
         );
     }

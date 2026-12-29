@@ -1374,6 +1374,7 @@ pub fn handle_message_with_highlight(
         }
         "306" => {
             state.away = true;
+            state.mark_away_all_buffers();
             crate::log_format::awaylog_open();
             state
                 .status
