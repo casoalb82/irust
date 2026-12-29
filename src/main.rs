@@ -4127,6 +4127,7 @@ async fn run_server(
                         | InputAction::StatusbarInfo(_)
                         | InputAction::Set { .. }
                         | InputAction::SetDefault { .. }
+                        | InputAction::NamesLocal { .. }
                         | InputAction::Format { .. }
                         | InputAction::Recode(_)
                         | InputAction::Exec(_)
@@ -5726,6 +5727,47 @@ async fn main() -> anyhow::Result<()> {
                             }
                         };
                         push_status_or_pending(&servers, active_tag.as_deref(), status).await;
+                    }
+                    InputAction::NamesLocal { channel, flags } => {
+                        use irust_core::input::{NAMES_COUNT, NAMES_HALFOPS, NAMES_NORMAL, NAMES_OPS, NAMES_VOICES};
+                        let mut guard = servers.lock().await;
+                        let tag_now = active_tag.clone().unwrap_or_default();
+                        if let Some(chan) = guard.state_mut(&tag_now).and_then(|st| st.channels.get_mut(&channel.to_lowercase())) {
+                            let all = flags & !NAMES_COUNT == 0;
+                            let want = |bit: u8| all || flags & bit != 0;
+                            let (ops, halfops, voices, normal) = chan.nicklist.status_counts();
+                            let total = chan.nicklist.len();
+                            if flags & NAMES_COUNT == 0 {
+                                chan.buffer.push_system_topic(format!(
+                                    "-- irust: {channel}: Total of {total} nicks [{ops} ops, {halfops} halfops, {voices} voices, {normal} normal]"
+                                ));
+                                let mut row = String::new();
+                                for e in chan.nicklist.sorted() {
+                                    let prefix = chan.nicklist.prefix_char(e.rank);
+                                    let bit = match prefix {
+                                        Some('@') | Some('~') | Some('&') => NAMES_OPS,
+                                        Some('%') => NAMES_HALFOPS,
+                                        Some('+') => NAMES_VOICES,
+                                        _ => NAMES_NORMAL,
+                                    };
+                                    if !want(bit) {
+                                        continue;
+                                    }
+                                    let item = format!("[{}{}] ", prefix.unwrap_or(' '), e.nick);
+                                    if !row.is_empty() && row.chars().count() + item.chars().count() > 100 {
+                                        chan.buffer.push_system_topic(format!("-- irust: {}", row.trim_end()));
+                                        row.clear();
+                                    }
+                                    row.push_str(&item);
+                                }
+                                if !row.is_empty() {
+                                    chan.buffer.push_system_topic(format!("-- irust: {}", row.trim_end()));
+                                }
+                            }
+                            chan.buffer.push_system_topic(format!(
+                                "-- irust: {channel}: Total of {total} nicks [{ops} ops, {halfops} halfops, {voices} voices, {normal} normal]"
+                            ));
+                        }
                     }
                     InputAction::SetDefault { key } => {
                         let status = match irust_config::settings::Settings::default().get(&key) {
