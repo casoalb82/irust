@@ -547,6 +547,9 @@ pub enum InputAction {
     /// `/unautoban <id|pattern>` -- same convention as `/dehilight`:
     /// accepts either the 1-based position from `/autoban`'s listing or
     /// the literal pattern text.
+    ScrollbackClear {
+        all: bool,
+    },
     Unautoban(String),
     /// `/statusbar` or `/statusbar list` -- shows the current bottom-bar
     /// item order/side. irssi's own pluggable-statusbar concept, scoped
@@ -1477,6 +1480,10 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 Some("home") => InputAction::ScrollbackHome,
                 Some("end") => InputAction::ScrollbackEnd,
                 Some("status") => InputAction::ScrollbackStatus,
+                Some("clear") => {
+                    InputAction::ScrollbackClear { all: parts.any(|t| t.eq_ignore_ascii_case("-all")) }
+                }
+                Some("redraw") => InputAction::Redraw,
                 Some("goto") => {
                     let rest = trimmed.strip_prefix("goto").unwrap_or("").trim();
                     if let Some(n) = rest.strip_prefix('+').and_then(|s| s.trim().parse::<i64>().ok()) {
@@ -5789,6 +5796,13 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(parse_input(&state(), "/ignore -channels"), InputAction::Unknown("/ignore -channels".to_string()));
+    }
+
+    #[test]
+    fn scrollback_clear_and_redraw() {
+        assert_eq!(parse_input(&state(), "/scrollback clear"), InputAction::ScrollbackClear { all: false });
+        assert_eq!(parse_input(&state(), "/scrollback clear -all"), InputAction::ScrollbackClear { all: true });
+        assert_eq!(parse_input(&state(), "/scrollback redraw"), InputAction::Redraw);
     }
 
     #[test]

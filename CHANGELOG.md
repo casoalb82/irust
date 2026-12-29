@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- `/clear [-all]` removes the lines and `/redraw` repaints the screen.
 - `-matchcase` makes a plain highlight case-sensitive.
 - An ignore entry can be limited to a list of channels.
 - `/notify -list|-away`, `/load -silent`, `/echo -level|-window` and `/cat -window`.
