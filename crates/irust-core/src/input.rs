@@ -2242,7 +2242,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             let mut next = parts.next().unwrap_or("");
             loop {
                 match next {
-                    "-regex" => {
+                    "-regex" | "-regexp" => {
                         is_regex = true;
                         next = parts.next().unwrap_or("");
                     }
@@ -2318,7 +2318,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             let mut next = parts.next().unwrap_or("");
             loop {
                 match next {
-                    "-regex" => {
+                    "-regex" | "-regexp" => {
                         is_regex = true;
                         next = parts.next().unwrap_or("");
                     }
@@ -5717,6 +5717,18 @@ mod tests {
             parse_input(&state(), "/names **"),
             InputAction::ServerCommand { command: "NAMES".to_string(), rest: "**".to_string() }
         );
+    }
+
+    #[test]
+    fn ignore_and_hilight_take_irssis_regexp_spelling() {
+        match parse_input(&state(), "/ignore -regexp ^bot[0-9]+$ ALL") {
+            InputAction::Ignore { mask, is_regex, .. } => assert_eq!((mask.as_deref(), is_regex), (Some("^bot[0-9]+$"), true)),
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/hilight -regexp hello.*") {
+            InputAction::Hilight { is_regex, .. } => assert!(is_regex),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

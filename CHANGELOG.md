@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- /ignore, /hilight: accept -regexp|irssi's `-regexp` spelling now works on `/ignore` and `/hilight`, next to `-regex`.
 - `/names` on a joined channel prints the nicklist irust already has; `-ops`, `-halfops`, `-voices`, `-normal` and `-count` filter it.
 - `/connect` takes `-starttls` and `-disallow_starttls`.
 - `/lastlog` takes `-regexp`, `-word` and `-count`.
