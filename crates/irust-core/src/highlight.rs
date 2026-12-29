@@ -42,7 +42,22 @@ pub fn matches_any_hilight(
     find_matching_hilight(text, sender_mask, channel, entries).is_some()
 }
 
-fn entry_matches(entry: &irust_config::HilightEntry, text: &str, sender_mask: &str, channel: Option<&str>) -> bool {
+fn entry_matches(
+    entry: &irust_config::HilightEntry,
+    text: &str,
+    sender_mask: &str,
+    channel: Option<&str>,
+    level: u32,
+    network: &str,
+) -> bool {
+    if entry.level != 0 && level != 0 && entry.level & level == 0 {
+        return false;
+    }
+    if let Some(want) = entry.network.as_deref() {
+        if !want.eq_ignore_ascii_case(network) {
+            return false;
+        }
+    }
     let channel_ok = entry.channels.is_empty()
         || channel.is_some_and(|c| entry.channels.iter().any(|allowed| allowed.eq_ignore_ascii_case(c)));
     if !channel_ok {
@@ -64,9 +79,20 @@ pub fn find_matching_hilight<'a>(
     channel: Option<&str>,
     entries: &'a [irust_config::HilightEntry],
 ) -> Option<&'a irust_config::HilightEntry> {
+    find_matching_hilight_ctx(text, sender_mask, channel, entries, 0, "")
+}
+
+pub fn find_matching_hilight_ctx<'a>(
+    text: &str,
+    sender_mask: &str,
+    channel: Option<&str>,
+    entries: &'a [irust_config::HilightEntry],
+    level: u32,
+    network: &str,
+) -> Option<&'a irust_config::HilightEntry> {
     let mut best: Option<&irust_config::HilightEntry> = None;
     for entry in entries {
-        if !entry_matches(entry, text, sender_mask, channel) {
+        if !entry_matches(entry, text, sender_mask, channel, level, network) {
             continue;
         }
         match best {
@@ -80,6 +106,22 @@ pub fn find_matching_hilight<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hilight_level_and_network_restrict_the_entry() {
+        use irust_config::levels::{ACTIONS, PUBLIC, MSGS};
+        let lvl = irust_config::HilightEntry { pattern: "urgent".to_string(), level: PUBLIC | ACTIONS, ..Default::default() };
+        let es = std::slice::from_ref(&lvl);
+        assert!(find_matching_hilight_ctx("urgent!", "n!u@h", None, es, PUBLIC, "net").is_some());
+        assert!(find_matching_hilight_ctx("urgent!", "n!u@h", None, es, PUBLIC | ACTIONS, "net").is_some());
+        assert!(find_matching_hilight_ctx("urgent!", "n!u@h", None, es, MSGS, "net").is_none());
+        assert!(find_matching_hilight("urgent!", "n!u@h", None, es).is_some());
+        let net = irust_config::HilightEntry { pattern: "urgent".to_string(), network: Some("Libera".to_string()), ..Default::default() };
+        let es = std::slice::from_ref(&net);
+        assert!(find_matching_hilight_ctx("urgent!", "n!u@h", None, es, PUBLIC, "libera").is_some());
+        assert!(find_matching_hilight_ctx("urgent!", "n!u@h", None, es, PUBLIC, "chatnet").is_none());
+        assert!(find_matching_hilight("urgent!", "n!u@h", None, es).is_none());
+    }
 
     #[test]
     fn matchcase_makes_a_plain_hilight_case_sensitive() {

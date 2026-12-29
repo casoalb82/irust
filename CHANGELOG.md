@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- Highlights can be limited by message level and network.
 - Ignore by message text and per network, as in irssi.
 - The watch list is saved per network.
 - `/lastlog -file` writes the matches to a file; `/list -yes` is no longer sent to the server.

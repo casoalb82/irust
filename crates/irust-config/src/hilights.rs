@@ -28,6 +28,14 @@ pub struct HilightEntry {
     pub actcolor: Option<String>,
     #[serde(default)]
     pub priority: i32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub level: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<String>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Accepts either a bare string (every `/hilight` saved before flags
@@ -144,6 +152,8 @@ mod tests {
                 actcolor: None,
                 priority: 0,
                 match_case: false,
+                level: 0,
+                network: None,
             }]
         );
     }

@@ -522,7 +522,9 @@ fn cmd_detail_for(cmd: &str) -> Option<Vec<String>> {
         ),
         "hilight" => (
             &[
-                "/hilight [-regex] [-mask] [-channels #a,#b] [-color value] <pattern>  - no arg: list hilights",
+                "/hilight [-regex] [-mask] [-channels #a,#b] [-color value] [-level <levels>] [-network <tag>] <pattern>  - no arg: list hilights",
+                "  -level: only messages of those levels (public, msgs, actions, notices, pubnotices ...; comma-separated)",
+                "  -network: only on that network.  -word/-full/-line/-nick are accepted: irust always matches whole words and colours the whole line",
             ],
             Some("/hilight -regex -mask -channels #ops -color 203 ^Bad.*Bot$"),
         ),
@@ -978,6 +980,12 @@ fn format_hilight_entry(e: &irust_config::HilightEntry) -> String {
     }
     if e.priority != 0 {
         flags.push(format!("-priority {}", e.priority));
+    }
+    if e.level != 0 {
+        flags.push(format!("-level {}", irust_config::levels::bits2level(e.level).replace(' ', ",")));
+    }
+    if let Some(n) = &e.network {
+        flags.push(format!("-network {n}"));
     }
     if flags.is_empty() {
         e.pattern.clone()
@@ -2323,6 +2331,9 @@ async fn run_server(
                                 let autoban_entries = autobans.lock().await.clone();
                                 let mut guard = servers.lock().await;
                                 if let Some(st) = guard.state_mut(&tag) {
+                                    if st.network_tag.is_empty() {
+                                        st.network_tag = tag.clone();
+                                    }
                                     let (replies, highlighted) = irust_core::handle_message_with_highlight(
                                         st,
                                         &msg,
@@ -6286,6 +6297,8 @@ async fn main() -> anyhow::Result<()> {
                         color,
                         actcolor,
                         priority,
+                        level,
+                        network,
                     } => {
                         let status = match pattern {
                             None => {
@@ -6324,6 +6337,12 @@ async fn main() -> anyhow::Result<()> {
                                         if let Some(priority) = priority {
                                             existing.priority = priority;
                                         }
+                                        if level != 0 {
+                                            existing.level = level;
+                                        }
+                                        if network.is_some() {
+                                            existing.network = network;
+                                        }
                                         let display = format_hilight_entry(existing);
                                         if match_case {
                                             existing.match_case = true;
@@ -6341,6 +6360,8 @@ async fn main() -> anyhow::Result<()> {
                                             color,
                                             actcolor,
                                             priority: priority.unwrap_or(0),
+                                            level,
+                                            network,
                                         };
                                         list.push(entry.clone());
                                         let _ = irust_config::save_hilights(&list);
