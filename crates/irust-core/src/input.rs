@@ -2121,6 +2121,13 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             }
             let mut it = trimmed.splitn(2, ' ');
             let first = it.next().unwrap_or("");
+            if ["up", "down", "left", "right"].iter().any(|d| first.eq_ignore_ascii_case(d)) {
+                let rest = it.next().unwrap_or("").trim();
+                if !rest.is_empty() && !rest.eq_ignore_ascii_case("-directional") {
+                    return InputAction::Unknown(line.to_string());
+                }
+                return InputAction::SplitFocusCycle(!(first.eq_ignore_ascii_case("up") || first.eq_ignore_ascii_case("left")));
+            }
             if first.eq_ignore_ascii_case("list") {
                 InputAction::WindowList
             } else if first.eq_ignore_ascii_case("name") {
@@ -6006,6 +6013,15 @@ mod tests {
             parse_input(&state(), "/names **"),
             InputAction::ServerCommand { command: "NAMES".to_string(), rest: "**".to_string() }
         );
+    }
+
+    #[test]
+    fn window_up_down_left_right_move_the_split_focus() {
+        assert_eq!(parse_input(&state(), "/window down"), InputAction::SplitFocusCycle(true));
+        assert_eq!(parse_input(&state(), "/window right -directional"), InputAction::SplitFocusCycle(true));
+        assert_eq!(parse_input(&state(), "/window UP"), InputAction::SplitFocusCycle(false));
+        assert_eq!(parse_input(&state(), "/window left"), InputAction::SplitFocusCycle(false));
+        assert_eq!(parse_input(&state(), "/window up x"), InputAction::Unknown("/window up x".to_string()));
     }
 
     #[test]
