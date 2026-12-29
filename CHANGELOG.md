@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- An ignore entry can be limited to a list of channels.
 - `/notify -list|-away`, `/load -silent`, `/echo -level|-window` and `/cat -window`.
 - /ignore, /hilight: accept -regexp|irssi's `-regexp` spelling now works on `/ignore` and `/hilight`, next to `-regex`.
 - `/names` on a joined channel prints the nicklist irust already has; `-ops`, `-halfops`, `-voices`, `-normal` and `-count` filter it.

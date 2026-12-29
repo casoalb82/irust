@@ -56,7 +56,12 @@ fn full_mask(prefix: &Prefix) -> String {
     )
 }
 
-fn entry_applies(entry: &irust_config::IgnoreEntry, full: &str, nick: &str, level: &str) -> bool {
+fn entry_applies(entry: &irust_config::IgnoreEntry, full: &str, nick: &str, level: &str, channel: Option<&str>) -> bool {
+    if !entry.channels.is_empty()
+        && !channel.is_some_and(|c| entry.channels.iter().any(|e| e.eq_ignore_ascii_case(c)))
+    {
+        return false;
+    }
     let mask_matches = if entry.is_regex {
         crate::nicklist::matches_regex_cached(&entry.mask, full)
     } else if entry.mask.contains(['!', '@']) {
@@ -68,11 +73,15 @@ fn entry_applies(entry: &irust_config::IgnoreEntry, full: &str, nick: &str, leve
 }
 
 pub fn is_ignored(entries: &[irust_config::IgnoreEntry], prefix: &Prefix, level: &str) -> bool {
+    is_ignored_in(entries, prefix, level, None)
+}
+
+pub fn is_ignored_in(entries: &[irust_config::IgnoreEntry], prefix: &Prefix, level: &str, channel: Option<&str>) -> bool {
     let full = full_mask(prefix);
     let mut ignored = false;
     let mut excepted = false;
     for entry in entries {
-        if entry_applies(entry, &full, &prefix.name, level) {
+        if entry_applies(entry, &full, &prefix.name, level, channel) {
             if entry.is_except {
                 excepted = true;
             } else {
@@ -92,7 +101,7 @@ pub fn is_ignored_reply(
     entries.iter().filter(|e| e.is_replies && !e.is_except).any(|entry| {
         channel_nicks
             .iter()
-            .any(|nick| entry_applies(entry, nick, nick, level) && addresses_nick(text, nick))
+            .any(|nick| entry_applies(entry, nick, nick, level, None) && addresses_nick(text, nick))
     })
 }
 
@@ -1870,6 +1879,20 @@ fn ctcp_reply(cmd: &str, arg: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn channel_limited_ignore_only_applies_in_those_channels() {
+        let entry = irust_config::IgnoreEntry {
+            mask: "bad".to_string(),
+            channels: vec!["#a".to_string()],
+            ..Default::default()
+        };
+        let prefix = Prefix { name: "bad".to_string(), user: Some("u".to_string()), host: Some("h".to_string()) };
+        let list = vec![entry];
+        assert!(is_ignored_in(&list, &prefix, "msgs", Some("#A")));
+        assert!(!is_ignored_in(&list, &prefix, "msgs", Some("#b")));
+        assert!(!is_ignored_in(&list, &prefix, "msgs", None));
+    }
+
     use super::*;
     use crate::buffer::{BufferLine, SystemKind};
     use irust_proto::parse;

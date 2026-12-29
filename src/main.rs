@@ -2278,7 +2278,8 @@ async fn run_server(
                                     if let Some(p) = msg.prefix.as_ref() {
                                         let level = ignore_level_for(&msg.command, msg.params.get(1).map(String::as_str));
                                         let list = ignores.lock().await;
-                                        let mut ignored = irust_core::is_ignored(&list, p, level);
+                                        let chan = msg.params.first().map(String::as_str).filter(|t| t.starts_with(['#', '&', '+', '!']));
+                                        let mut ignored = irust_core::is_ignored_in(&list, p, level, chan);
                                         if !ignored && msg.command == "PRIVMSG" {
                                             if let (Some(target), Some(text)) =
                                                 (msg.params.first(), msg.params.get(1))
@@ -6079,6 +6080,7 @@ async fn main() -> anyhow::Result<()> {
                         is_regex,
                         is_except,
                         is_replies,
+                        channels,
                         time_secs,
                     } => {
                         let expires_at = time_secs.map(|secs| {
@@ -6151,6 +6153,7 @@ async fn main() -> anyhow::Result<()> {
                                             is_except,
                                             is_replies,
                                             expires_at,
+                                            channels: channels.clone(),
                                         });
                                         let _ = irust_config::save_ignores(&list);
                                         format!("-- now ignoring {mask} ({lv_display})")

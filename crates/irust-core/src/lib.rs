@@ -29,7 +29,7 @@ pub mod state;
 
 pub use buffer::{now_hms, now_stamp, today, Buffer, BufferLine};
 pub use client::{
-    contains_risky_emoji_sequence, handle_message, is_replayed_message, handle_message_with_highlight, is_ignored, is_ignored_reply,
+    contains_risky_emoji_sequence, handle_message, is_replayed_message, handle_message_with_highlight, is_ignored, is_ignored_in, is_ignored_reply,
 };
 pub use eval::{eval_commands, EvalContext};
 pub use highlight::mentions_nick;
