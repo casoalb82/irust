@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- Move between split panes from the keyboard.
 - Level filters, window selection, match counting and a guard before very long output.
 - `-before`, `-after`, `-N`, `-date`, `-new`, `-force` and `-` for no header.
 - Highlights can be limited by message level and network.
