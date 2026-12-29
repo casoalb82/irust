@@ -1711,9 +1711,15 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 None => InputAction::LogStatus,
             }
         }
-        "notify" => InputAction::Notify {
-            nick: if arg.is_empty() { None } else { Some(arg.split(' ').next().unwrap_or(arg).to_string()) },
-        },
+        "notify" => {
+            let (nflags, arg) = take_flags(arg, &["list", "away"]);
+            let nick = if nflags.iter().any(|f| f == "list") || arg.is_empty() {
+                None
+            } else {
+                Some(arg.split(' ').next().unwrap_or(arg).to_string())
+            };
+            InputAction::Notify { nick }
+        }
         "unnotify" => {
             if arg.is_empty() {
                 return InputAction::Unknown(line.to_string());
@@ -1828,6 +1834,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
         // and `/pluginexec`/`/pluginreset`, kept for anyone arriving
         // from irssi (same reasoning as `cmds`/`help` above).
         "load" => {
+            let (_, arg) = take_flags(arg, &["silent"]);
             if arg.is_empty() {
                 return InputAction::Unknown(line.to_string());
             }
@@ -2097,6 +2104,16 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             }
         }
         "echo" => {
+            let mut arg = arg.trim_start();
+            loop {
+                let mut it = arg.splitn(3, ' ');
+                match (it.next(), it.next()) {
+                    (Some(f), Some(_)) if f.eq_ignore_ascii_case("-level") || f.eq_ignore_ascii_case("-window") => {
+                        arg = it.next().unwrap_or("").trim_start();
+                    }
+                    _ => break,
+                }
+            }
             if arg.is_empty() {
                 return InputAction::Unknown(line.to_string());
             }
@@ -2113,6 +2130,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
         }
         "beep" => InputAction::Beep,
         "cat" => {
+            let (_, arg) = take_flags(arg, &["window"]);
             if arg.is_empty() {
                 return InputAction::Unknown(line.to_string());
             }
@@ -5729,6 +5747,15 @@ mod tests {
             InputAction::Hilight { is_regex, .. } => assert!(is_regex),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn notify_load_echo_cat_take_irssis_options() {
+        assert_eq!(parse_input(&state(), "/notify -list"), InputAction::Notify { nick: None });
+        assert_eq!(parse_input(&state(), "/notify -away mike"), InputAction::Notify { nick: Some("mike".to_string()) });
+        assert_eq!(parse_input(&state(), "/load -silent foo"), InputAction::PluginLoad("foo".to_string()));
+        assert_eq!(parse_input(&state(), "/echo -level crap -window 1 hi there"), InputAction::Echo("hi there".to_string()));
+        assert_eq!(parse_input(&state(), "/cat -window /etc/hostname"), InputAction::Cat("/etc/hostname".to_string()));
     }
 
     #[test]

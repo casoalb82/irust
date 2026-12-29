@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- `/notify -list|-away`, `/load -silent`, `/echo -level|-window` and `/cat -window`.
 - /ignore, /hilight: accept -regexp|irssi's `-regexp` spelling now works on `/ignore` and `/hilight`, next to `-regex`.
 - `/names` on a joined channel prints the nicklist irust already has; `-ops`, `-halfops`, `-voices`, `-normal` and `-count` filter it.
 - `/connect` takes `-starttls` and `-disallow_starttls`.
