@@ -1,5 +1,10 @@
 use crate::state::{BufferId, ClientState, SplitOrientation};
 
+fn is_ignore_level_word(word: &str) -> bool {
+    let lower = word.to_lowercase();
+    lower == "all" || IGNORE_LEVELS.contains(&lower.as_str())
+}
+
 pub const IGNORE_LEVELS: &[&str] = &[
     "msgs", "notices", "ctcps", "joins", "parts", "quits", "nicks", "invites", "wallops",
 ];
@@ -527,6 +532,9 @@ pub enum InputAction {
         is_replies: bool,
         channels: Vec<String>,
         time_secs: Option<u64>,
+        pattern: Option<String>,
+        fullword: bool,
+        network: Option<String>,
     },
     /// `/unignore <id>|<mask>` -- `<id>` is the 1-based position in the
     /// list (irssi's own indexing), matching the mask string removes it
@@ -2333,6 +2341,9 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                     is_replies: false,
                     channels: Vec::new(),
                     time_secs: None,
+                    pattern: None,
+                    fullword: false,
+                    network: None,
                 };
             }
             let mut parts = trimmed.split_whitespace();
@@ -2341,11 +2352,28 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             let mut is_replies = false;
             let mut time_secs = None;
             let mut channels: Vec<String> = Vec::new();
+            let mut pattern: Option<String> = None;
+            let mut fullword = false;
+            let mut network: Option<String> = None;
             let mut next = parts.next().unwrap_or("");
             loop {
                 match next {
                     "-regex" | "-regexp" => {
                         is_regex = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-full" => {
+                        fullword = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-pattern" => {
+                        let Some(text) = parts.next() else { return InputAction::Unknown(line.to_string()) };
+                        pattern = Some(text.to_string());
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-network" => {
+                        let Some(tag) = parts.next() else { return InputAction::Unknown(line.to_string()) };
+                        network = Some(tag.to_string());
                         next = parts.next().unwrap_or("");
                     }
                     "-channels" => {
@@ -2375,15 +2403,24 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                     _ => break,
                 }
             }
-            let mask = next.to_string();
+            let mut pending_level: Option<&str> = None;
+            let mask = if pattern.is_some() && (next.is_empty() || is_ignore_level_word(next)) {
+                if !next.is_empty() {
+                    pending_level = Some(next);
+                }
+                "*".to_string()
+            } else {
+                next.to_string()
+            };
             if mask.is_empty() {
                 return InputAction::Unknown(line.to_string());
             }
-            if is_regex && !crate::nicklist::is_valid_regex(&mask) {
+            let regex_target = if pattern.is_some() { pattern.as_deref().unwrap_or("") } else { mask.as_str() };
+            if is_regex && !crate::nicklist::is_valid_regex(regex_target) {
                 return InputAction::Unknown(line.to_string());
             }
             let mut levels = Vec::new();
-            for word in parts {
+            for word in pending_level.into_iter().chain(parts) {
                 let lower = word.to_lowercase();
                 if lower == "all" {
                     // Explicit "everything" -- same as giving no levels
@@ -2396,7 +2433,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 }
                 levels.push(lower);
             }
-            InputAction::Ignore { mask: Some(mask), levels, is_regex, is_except, is_replies, channels, time_secs }
+            InputAction::Ignore { mask: Some(mask), levels, is_regex, is_except, is_replies, channels, time_secs, pattern, fullword, network }
         }
         "unignore" => {
             let mask = arg.trim();
@@ -5860,6 +5897,33 @@ mod tests {
     }
 
     #[test]
+    fn ignore_pattern_full_network_parse_like_irssi() {
+        match parse_input(&state(), "/ignore -full -network libera -pattern spam bob msgs") {
+            InputAction::Ignore { mask, levels, pattern, fullword, network, .. } => {
+                assert_eq!(mask.as_deref(), Some("bob"));
+                assert_eq!(levels, vec!["msgs".to_string()]);
+                assert_eq!(pattern.as_deref(), Some("spam"));
+                assert!(fullword);
+                assert_eq!(network.as_deref(), Some("libera"));
+            }
+            other => panic!("{other:?}"),
+        }
+        match parse_input(&state(), "/ignore -pattern spam msgs") {
+            InputAction::Ignore { mask, levels, pattern, .. } => {
+                assert_eq!(mask.as_deref(), Some("*"));
+                assert_eq!(levels, vec!["msgs".to_string()]);
+                assert_eq!(pattern.as_deref(), Some("spam"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            parse_input(&state(), "/ignore -regexp -pattern ( bob"),
+            InputAction::Unknown("/ignore -regexp -pattern ( bob".to_string())
+        );
+        assert_eq!(parse_input(&state(), "/ignore -pattern"), InputAction::Unknown("/ignore -pattern".to_string()));
+    }
+
+    #[test]
     fn ignore_channels_limits_the_entry_to_those_channels() {
         match parse_input(&state(), "/ignore -channels #a,#b *!*@spam.example ALL") {
             InputAction::Ignore { channels, mask, .. } => {
@@ -6475,6 +6539,9 @@ mod tests {
                 is_replies: false,
                 channels: Vec::new(),
                 time_secs: None,
+                pattern: None,
+                fullword: false,
+                network: None,
             }
         );
     }
@@ -6492,6 +6559,9 @@ mod tests {
                 is_replies: false,
                 channels: Vec::new(),
                 time_secs: None,
+                pattern: None,
+                fullword: false,
+                network: None,
             }
         );
     }
@@ -6509,6 +6579,9 @@ mod tests {
                 is_replies: false,
                 channels: Vec::new(),
                 time_secs: None,
+                pattern: None,
+                fullword: false,
+                network: None,
             }
         );
     }
@@ -6526,6 +6599,9 @@ mod tests {
                 is_replies: false,
                 channels: Vec::new(),
                 time_secs: None,
+                pattern: None,
+                fullword: false,
+                network: None,
             }
         );
     }
@@ -6543,6 +6619,9 @@ mod tests {
                 is_replies: false,
                 channels: Vec::new(),
                 time_secs: None,
+                pattern: None,
+                fullword: false,
+                network: None,
             }
         );
     }
@@ -6560,6 +6639,9 @@ mod tests {
                 is_replies: false,
                 channels: Vec::new(),
                 time_secs: None,
+                pattern: None,
+                fullword: false,
+                network: None,
             }
         );
     }
@@ -6577,6 +6659,9 @@ mod tests {
                 is_replies: false,
                 channels: Vec::new(),
                 time_secs: None,
+                pattern: None,
+                fullword: false,
+                network: None,
             }
         );
     }
@@ -6594,6 +6679,9 @@ mod tests {
                 is_replies: true,
                 channels: Vec::new(),
                 time_secs: None,
+                pattern: None,
+                fullword: false,
+                network: None,
             }
         );
     }
@@ -6611,6 +6699,9 @@ mod tests {
                 is_replies: true,
                 channels: Vec::new(),
                 time_secs: None,
+                pattern: None,
+                fullword: false,
+                network: None,
             }
         );
     }
@@ -6628,6 +6719,9 @@ mod tests {
                 is_replies: false,
                 channels: Vec::new(),
                 time_secs: Some(300),
+                pattern: None,
+                fullword: false,
+                network: None,
             }
         );
     }
@@ -6645,6 +6739,9 @@ mod tests {
                 is_replies: false,
                 channels: Vec::new(),
                 time_secs: Some(3600),
+                pattern: None,
+                fullword: false,
+                network: None,
             }
         );
     }

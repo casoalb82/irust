@@ -57,12 +57,44 @@ fn full_mask(prefix: &Prefix) -> String {
 }
 
 fn entry_applies(entry: &irust_config::IgnoreEntry, full: &str, nick: &str, level: &str, channel: Option<&str>) -> bool {
+    entry_applies_ctx(entry, full, nick, level, channel, None, None)
+}
+
+fn entry_applies_ctx(
+    entry: &irust_config::IgnoreEntry,
+    full: &str,
+    nick: &str,
+    level: &str,
+    channel: Option<&str>,
+    text: Option<&str>,
+    network: Option<&str>,
+) -> bool {
     if !entry.channels.is_empty()
         && !channel.is_some_and(|c| entry.channels.iter().any(|e| e.eq_ignore_ascii_case(c)))
     {
         return false;
     }
-    let mask_matches = if entry.is_regex {
+    if let Some(want) = entry.network.as_deref() {
+        if !network.is_some_and(|n| n.eq_ignore_ascii_case(want)) {
+            return false;
+        }
+    }
+    if let Some(pattern) = entry.pattern.as_deref() {
+        let ok = text.is_some_and(|t| {
+            if entry.is_regex {
+                crate::nicklist::matches_regex_cached(&format!("(?i){pattern}"), t)
+            } else if entry.fullword {
+                crate::highlight::mentions_nick(t, pattern)
+            } else {
+                t.to_lowercase().contains(&pattern.to_lowercase())
+            }
+        });
+        if !ok {
+            return false;
+        }
+    }
+    let mask_is_regex = entry.is_regex && entry.pattern.is_none();
+    let mask_matches = if mask_is_regex {
         crate::nicklist::matches_regex_cached(&entry.mask, full)
     } else if entry.mask.contains(['!', '@']) {
         crate::nicklist::matches_glob(&entry.mask, full)
@@ -77,11 +109,22 @@ pub fn is_ignored(entries: &[irust_config::IgnoreEntry], prefix: &Prefix, level:
 }
 
 pub fn is_ignored_in(entries: &[irust_config::IgnoreEntry], prefix: &Prefix, level: &str, channel: Option<&str>) -> bool {
+    is_ignored_ctx(entries, prefix, level, channel, None, None)
+}
+
+pub fn is_ignored_ctx(
+    entries: &[irust_config::IgnoreEntry],
+    prefix: &Prefix,
+    level: &str,
+    channel: Option<&str>,
+    text: Option<&str>,
+    network: Option<&str>,
+) -> bool {
     let full = full_mask(prefix);
     let mut ignored = false;
     let mut excepted = false;
     for entry in entries {
-        if entry_applies(entry, &full, &prefix.name, level, channel) {
+        if entry_applies_ctx(entry, &full, &prefix.name, level, channel, text, network) {
             if entry.is_except {
                 excepted = true;
             } else {
@@ -3499,6 +3542,33 @@ mod tests {
             last_line(&st, "#irust-test"),
             system_join("-- Other [u@h] has joined #irust-test")
         );
+    }
+
+    #[test]
+    fn ignore_pattern_network_and_full_restrict_the_entry() {
+        let prefix = parse(":Spammer!u@h PRIVMSG #c :Buy SPAM now").unwrap().prefix.unwrap();
+        let mk = |pattern: &str, fullword: bool, regex: bool, network: Option<&str>| {
+            vec![irust_config::IgnoreEntry {
+                mask: "*".to_string(),
+                pattern: Some(pattern.to_string()),
+                fullword,
+                is_regex: regex,
+                network: network.map(str::to_string),
+                ..Default::default()
+            }]
+        };
+        let hit = |e: &[irust_config::IgnoreEntry], text: &str, net: &str| {
+            is_ignored_ctx(e, &prefix, "msgs", Some("#c"), Some(text), Some(net))
+        };
+        assert!(hit(&mk("spam", false, false, None), "Buy SPAM now", "libera"));
+        assert!(!hit(&mk("eggs", false, false, None), "Buy SPAM now", "libera"));
+        assert!(!hit(&mk("spa", true, false, None), "Buy SPAM now", "libera"));
+        assert!(hit(&mk("spam", true, false, None), "Buy SPAM now", "libera"));
+        assert!(hit(&mk("^buy .*now$", false, true, None), "Buy SPAM now", "libera"));
+        assert!(hit(&mk("spam", false, false, Some("Libera")), "Buy SPAM now", "libera"));
+        assert!(!hit(&mk("spam", false, false, Some("chatnet")), "Buy SPAM now", "libera"));
+        assert!(!is_ignored_in(&mk("spam", false, false, None), &prefix, "msgs", Some("#c")));
+        assert!(!is_ignored_ctx(&mk("spam", false, false, Some("libera")), &prefix, "msgs", Some("#c"), Some("spam"), None));
     }
 
     #[test]

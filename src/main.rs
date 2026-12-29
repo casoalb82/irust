@@ -491,7 +491,9 @@ fn cmd_detail_for(cmd: &str) -> Option<Vec<String>> {
         "completion" => (&["/completion [key] [value]", "/completion -delete <key>"], Some("/completion afk brb, away from keyboard")),
         "ignore" => (
             &[
-                "/ignore [-regex] [-except] [-replies] [mask|pattern] [level...|all]  - no args: list ignores",
+                "/ignore [-regex] [-except] [-replies] [-channels #a,#b] [-time <dur>] [-network <tag>] [-pattern <text> [-full]] [mask] [level...|all]  - no args: list ignores",
+                "  -pattern: only messages containing the text (-full: whole words; with -regex the pattern is the regex)",
+                "  -network: only on that network",
                 "  levels: msgs, notices, ctcps, joins, parts, quits, nicks, invites, wallops",
                 "  -except: a carve-out from a broader ignore that also matches",
                 "  -replies: also ignore a channel message addressing this nick (\"nick: ...\")",
@@ -2281,7 +2283,7 @@ async fn run_server(
                                         let level = ignore_level_for(&msg.command, msg.params.get(1).map(String::as_str));
                                         let list = ignores.lock().await;
                                         let chan = msg.params.first().map(String::as_str).filter(|t| t.starts_with(['#', '&', '+', '!']));
-                                        let mut ignored = irust_core::is_ignored_in(&list, p, level, chan);
+                                        let mut ignored = irust_core::is_ignored_ctx(&list, p, level, chan, msg.params.get(1).map(String::as_str), Some(tag.as_str()));
                                         if !ignored && msg.command == "PRIVMSG" {
                                             if let (Some(target), Some(text)) =
                                                 (msg.params.first(), msg.params.get(1))
@@ -6154,6 +6156,9 @@ async fn main() -> anyhow::Result<()> {
                         is_replies,
                         channels,
                         time_secs,
+                        pattern,
+                        fullword,
+                        network,
                     } => {
                         let expires_at = time_secs.map(|secs| {
                             let now = std::time::SystemTime::now()
@@ -6187,6 +6192,15 @@ async fn main() -> anyhow::Result<()> {
                                             if e.is_replies {
                                                 flags.push_str("-replies ");
                                             }
+                                            if e.fullword {
+                                                flags.push_str("-full ");
+                                            }
+                                            if let Some(n) = &e.network {
+                                                flags.push_str(&format!("-network {n} "));
+                                            }
+                                            if let Some(p) = &e.pattern {
+                                                flags.push_str(&format!("-pattern {p} "));
+                                            }
                                             format!("{}: {flags}{} ({lv})", i + 1, e.mask)
                                         })
                                         .collect();
@@ -6202,7 +6216,9 @@ async fn main() -> anyhow::Result<()> {
                                 };
                                 let existing = list.iter_mut().find(|e| {
                                     e.is_regex == is_regex
-                                        && if is_regex {
+                                        && e.pattern.as_deref().map(str::to_lowercase) == pattern.as_deref().map(str::to_lowercase)
+                                        && e.network.as_deref().map(str::to_lowercase) == network.as_deref().map(str::to_lowercase)
+                                        && if is_regex && pattern.is_none() {
                                             e.mask == mask
                                         } else {
                                             e.mask.eq_ignore_ascii_case(&mask)
@@ -6214,6 +6230,7 @@ async fn main() -> anyhow::Result<()> {
                                         existing.is_except = is_except;
                                         existing.is_replies = is_replies;
                                         existing.expires_at = expires_at;
+                                        existing.fullword = fullword;
                                         let _ = irust_config::save_ignores(&list);
                                         format!("-- now ignoring {mask} ({lv_display})")
                                     }
@@ -6226,6 +6243,9 @@ async fn main() -> anyhow::Result<()> {
                                             is_replies,
                                             expires_at,
                                             channels: channels.clone(),
+                                            pattern: pattern.clone(),
+                                            fullword,
+                                            network: network.clone(),
                                         });
                                         let _ = irust_config::save_ignores(&list);
                                         format!("-- now ignoring {mask} ({lv_display})")
