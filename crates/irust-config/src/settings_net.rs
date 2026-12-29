@@ -36,6 +36,7 @@ pub static DEFS: &[Def] = &[
     // `run_server`'s retry loop in `src/main.rs`, which reads this
     // live instead of the capped exponential backoff irust used to grow.
     d("server_reconnect_time", Kind::Time, "5min"),
+    d("notify_check_time", Kind::Time, "1min"),
     d("starttls_sts", Kind::Bool, "on"),
     d("hostname", Kind::Str, ""),
     d("usermode", Kind::Str, "+i"),
@@ -61,6 +62,8 @@ pub static DEFS: &[Def] = &[
     d("knockout_time", Kind::Time, "5min"),
     d("kick_first_on_kickban", Kind::Bool, "off"),
     d("rawlog_lines", Kind::Int(0, 100_000), "200"),
+    d("names_max_columns", Kind::Int(0, 1000), "6"),
+    d("names_max_width", Kind::Int(0, 1000), "0"),
     d("netjoin_max_nicks", Kind::Int(0, i64::MAX), "10"),
     d("netsplit_max_nicks", Kind::Int(0, i64::MAX), "10"),
     d("netsplit_nicks_hide_threshold", Kind::Int(0, i64::MAX), "15"),

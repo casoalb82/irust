@@ -42,7 +42,9 @@ fn lag_pong_miss_limit() -> u32 {
 /// How often `/notify`'s watch list gets polled with `ISON`. Modest on
 /// purpose -- a friends list doesn't need sub-minute freshness, and this
 /// keeps it cheap on a busy server even with a long list.
-const NOTIFY_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+fn notify_check_interval() -> Duration {
+    Duration::from_millis(irust_config::settings_net::time_ms_of("notify_check_time").max(5_000))
+}
 
 const DEFAULT_FALLBACK_NICK: &str = "irust-abcX";
 
@@ -2034,7 +2036,7 @@ async fn run_server(
     let mut notify_list: Vec<String> = Vec::new();
     let mut notify_online: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut notify_check_pending = false;
-    let mut notify_interval = tokio::time::interval(NOTIFY_CHECK_INTERVAL);
+    let mut notify_interval = tokio::time::interval(notify_check_interval());
     let mut monitor_synced_this_connection = false;
 
     // Lines a background task (a plugin hook that had to make a
@@ -4008,7 +4010,7 @@ async fn run_server(
                                                 &tag,
                                                 format!(
                                                     "-- now notifying about {nick} (checked every {}s)",
-                                                    NOTIFY_CHECK_INTERVAL.as_secs()
+                                                    notify_check_interval().as_secs()
                                                 ),
                                             )
                                             .await;
@@ -5808,7 +5810,7 @@ async fn main() -> anyhow::Result<()> {
                                 chan.buffer.push_system_topic(format!(
                                     "-- irust: {channel}: Total of {total} nicks [{ops} ops, {halfops} halfops, {voices} voices, {normal} normal]"
                                 ));
-                                let mut row = String::new();
+                                let mut items: Vec<String> = Vec::new();
                                 for e in chan.nicklist.sorted() {
                                     let prefix = chan.nicklist.prefix_char(e.rank);
                                     let bit = match prefix {
@@ -5817,17 +5819,22 @@ async fn main() -> anyhow::Result<()> {
                                         Some('+') => NAMES_VOICES,
                                         _ => NAMES_NORMAL,
                                     };
-                                    if !want(bit) {
-                                        continue;
+                                    if want(bit) {
+                                        items.push(format!("[{}{}]", prefix.unwrap_or(' '), e.nick));
                                     }
-                                    let item = format!("[{}{}] ", prefix.unwrap_or(' '), e.nick);
-                                    if !row.is_empty() && row.chars().count() + item.chars().count() > 100 {
-                                        chan.buffer.push_system_topic(format!("-- irust: {}", row.trim_end()));
-                                        row.clear();
-                                    }
-                                    row.push_str(&item);
                                 }
-                                if !row.is_empty() {
+                                let width = match irust_config::settings_net::int_of("names_max_width") {
+                                    w if w > 0 => w as usize,
+                                    _ => 100,
+                                };
+                                let max_cols = irust_config::settings_net::int_of("names_max_columns").max(0) as usize;
+                                let cell = items.iter().map(|i| i.chars().count()).max().unwrap_or(0) + 1;
+                                let mut cols = (width / cell.max(1)).max(1);
+                                if max_cols > 0 {
+                                    cols = cols.min(max_cols);
+                                }
+                                for chunk in items.chunks(cols) {
+                                    let row: String = chunk.iter().map(|i| format!("{i:<cell$}")).collect();
                                     chan.buffer.push_system_topic(format!("-- irust: {}", row.trim_end()));
                                 }
                             }
