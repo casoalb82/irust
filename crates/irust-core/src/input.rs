@@ -433,6 +433,9 @@ pub enum InputAction {
     SwitchBuffer(String),
     WindowList,
     SwitchBufferByIndex(usize),
+    CycleBuffer {
+        forward: bool,
+    },
     /// `/window name <name>` -- a cosmetic display-name override for
     /// the active buffer (irssi's own `WINDOW NAME`). Never touches the
     /// real channel/query name any wire command targets.
@@ -2070,6 +2073,22 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                         Ok(n) if n != 0 => InputAction::SplitByIndex { index: n, orientation },
                         _ => InputAction::Split { target: t.to_string(), orientation },
                     },
+                }
+            } else if first.eq_ignore_ascii_case("close") || first.eq_ignore_ascii_case("kill") {
+                let rest = it.next().unwrap_or("").trim();
+                match rest.parse::<usize>() {
+                    Ok(n) if n != 0 => InputAction::CloseBufferByIndex(n),
+                    _ if rest.is_empty() => InputAction::CloseBuffer(None),
+                    _ => InputAction::CloseBuffer(Some(rest.to_string())),
+                }
+            } else if first.eq_ignore_ascii_case("next") || first.eq_ignore_ascii_case("previous") {
+                InputAction::CycleBuffer { forward: first.eq_ignore_ascii_case("next") }
+            } else if first.eq_ignore_ascii_case("goto") || first.eq_ignore_ascii_case("refnum") {
+                let rest = it.next().unwrap_or("").trim();
+                match rest.parse::<usize>() {
+                    Ok(n) if n != 0 => InputAction::SwitchBufferByIndex(n),
+                    _ if rest.is_empty() => InputAction::Unknown(line.to_string()),
+                    _ => InputAction::SwitchBuffer(rest.to_string()),
                 }
             } else if first.eq_ignore_ascii_case("server") {
                 // `/window server <name>` -- switches the active window
@@ -5817,6 +5836,17 @@ mod tests {
     fn rawlog_save_needs_a_file() {
         assert_eq!(parse_input(&state(), "/rawlog save /tmp/x.log"), InputAction::RawlogSave("/tmp/x.log".to_string()));
         assert_eq!(parse_input(&state(), "/rawlog save"), InputAction::Unknown("/rawlog save".to_string()));
+    }
+
+    #[test]
+    fn window_close_next_previous_goto() {
+        assert_eq!(parse_input(&state(), "/window close"), InputAction::CloseBuffer(None));
+        assert_eq!(parse_input(&state(), "/window kill 3"), InputAction::CloseBufferByIndex(3));
+        assert_eq!(parse_input(&state(), "/window next"), InputAction::CycleBuffer { forward: true });
+        assert_eq!(parse_input(&state(), "/window previous"), InputAction::CycleBuffer { forward: false });
+        assert_eq!(parse_input(&state(), "/window goto 2"), InputAction::SwitchBufferByIndex(2));
+        assert_eq!(parse_input(&state(), "/window goto #foo"), InputAction::SwitchBuffer("#foo".to_string()));
+        assert_eq!(parse_input(&state(), "/window refnum 4"), InputAction::SwitchBufferByIndex(4));
     }
 
     #[test]
