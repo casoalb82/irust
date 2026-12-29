@@ -4125,6 +4125,7 @@ async fn run_server(
                         | InputAction::ScrollbackHome
                         | InputAction::ScrollbackClear { .. }
                         | InputAction::CycleBuffer { .. }
+                        | InputAction::SplitResize(_)
                         | InputAction::ScrollbackEnd
                         | InputAction::ScrollbackStatus
                         | InputAction::Foreach { .. }
@@ -5468,6 +5469,19 @@ async fn main() -> anyhow::Result<()> {
                             match guard.active_state_mut() {
                                 Some(st) => st.current_buffer_mut().push_system(msg),
                                 None => guard.push_pending_message(true, msg),
+                            }
+                        }
+                    }
+                    InputAction::SplitResize(r) => {
+                        if let Some(st) = servers.lock().await.active_state_mut() {
+                            if st.split_panes.is_empty() {
+                                st.status.push_system("-- window: no split to resize (use /split first)".to_string());
+                            } else {
+                                st.split_main_adjust = match r {
+                                    irust_core::input::SplitResize::Nudge(n) => st.split_main_adjust.nudged(n),
+                                    irust_core::input::SplitResize::Size(n) => irust_core::SplitAdjust::Fixed(n),
+                                    irust_core::input::SplitResize::Balance => irust_core::SplitAdjust::Equal,
+                                };
                             }
                         }
                     }

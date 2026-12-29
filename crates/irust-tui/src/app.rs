@@ -454,11 +454,18 @@ async fn event_loop(
                         irust_core::SplitOrientation::Horizontal => Direction::Vertical,
                         irust_core::SplitOrientation::Vertical => Direction::Horizontal,
                     };
-                    Layout::default()
-                        .direction(direction)
-                        .constraints(vec![Constraint::Ratio(1, pane_count as u32); pane_count])
-                        .split(rows[1])
-                        .to_vec()
+                    let total = match direction {
+                        Direction::Vertical => rows[1].height,
+                        Direction::Horizontal => rows[1].width,
+                    };
+                    let adjust = st.map(|s| s.split_main_adjust).unwrap_or_default();
+                    let main = adjust.main_size(total, pane_count as u16);
+                    let mut constraints = vec![Constraint::Length(main)];
+                    constraints.extend(vec![Constraint::Fill(1); pane_count - 1]);
+                    if adjust == irust_core::SplitAdjust::Equal {
+                        constraints = vec![Constraint::Ratio(1, pane_count as u32); pane_count];
+                    }
+                    Layout::default().direction(direction).constraints(constraints).split(rows[1]).to_vec()
                 };
                 let main_area = pane_areas[0];
                 main_view_height = main_area.height as usize;

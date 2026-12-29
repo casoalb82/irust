@@ -40,8 +40,8 @@ pub use nickcolor::NickColors;
 pub use nicklist::Nicklist;
 pub use servers::{GlobalWindow, Servers};
 pub use state::{
-    channel_completion_candidates, BufferId, BufferSummary, ChannelState, ClientState, PendingIp, SplitOrientation,
-    SplitPane,
+    channel_completion_candidates, BufferId, BufferSummary, ChannelState, ClientState, PendingIp, SplitAdjust,
+    SplitOrientation, SplitPane,
 };
 
 /// Shared by unit tests in this crate: the `/set` values (`settings_net`,
