@@ -103,7 +103,9 @@ pub struct Connection {
     rawlog_ring: std::collections::VecDeque<String>,
 }
 
-const RAWLOG_KEEP: usize = 200;
+fn rawlog_keep() -> usize {
+    irust_config::settings_net::int_of("rawlog_lines").max(0) as usize
+}
 
 /// Everything `Connection::connect` needs to open one link -- bundled
 /// into a struct because the individual fields (address family
@@ -240,10 +242,13 @@ impl Connection {
 
     fn write_rawlog(&mut self, direction: &str, line: &str) {
         use std::io::Write;
-        if self.rawlog_ring.len() >= RAWLOG_KEEP {
+        let keep = rawlog_keep();
+        while self.rawlog_ring.len() >= keep.max(1) {
             self.rawlog_ring.pop_front();
         }
-        self.rawlog_ring.push_back(format!("{direction} {line}"));
+        if keep > 0 {
+            self.rawlog_ring.push_back(format!("{direction} {line}"));
+        }
         if let Some(file) = &mut self.rawlog {
             let _ = writeln!(file, "{direction} {line}");
         }
