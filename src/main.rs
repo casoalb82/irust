@@ -4116,6 +4116,7 @@ async fn run_server(
                         | InputAction::SwitchBufferByIndex(_)
                         | InputAction::ScrollbackGoto(_)
                         | InputAction::ScrollbackHome
+                        | InputAction::ScrollbackClear { .. }
                         | InputAction::ScrollbackEnd
                         | InputAction::ScrollbackStatus
                         | InputAction::Foreach { .. }
@@ -5460,6 +5461,22 @@ async fn main() -> anyhow::Result<()> {
                                 Some(st) => st.current_buffer_mut().push_system(msg),
                                 None => guard.push_pending_message(true, msg),
                             }
+                        }
+                    }
+                    InputAction::ScrollbackClear { all } => {
+                        if let Some(st) = servers.lock().await.active_state_mut() {
+                            if all {
+                                st.status.erase();
+                                for chan in st.channels.values_mut() {
+                                    chan.buffer.erase();
+                                }
+                                for buf in st.query_buffers.values_mut() {
+                                    buf.erase();
+                                }
+                            } else {
+                                st.current_buffer_mut().erase();
+                            }
+                            st.active_scroll_offset = 0;
                         }
                     }
                     InputAction::ScrollbackHome => {

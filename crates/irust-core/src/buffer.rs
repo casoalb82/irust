@@ -268,6 +268,11 @@ impl Buffer {
         self.cleared_before = self.lines.len();
     }
 
+    pub fn erase(&mut self) {
+        self.lines.clear();
+        self.cleared_before = 0;
+    }
+
     /// How many lines from the front of `lines` a `/clear` wants hidden
     /// from the live view right now -- `irust-tui`'s render layer is the
     /// only caller (`Buffer` itself doesn't know about scroll offsets).
