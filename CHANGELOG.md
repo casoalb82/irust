@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Added
+- IRCv3 `draft/multiline`: a pasted text of several lines goes out as one message, Alt+Enter starts a new line, long
+  messages are no longer cut in separate ones, and received blocks are put back together. Within the server's limits;
+  servers without it work as before.
+
 ## v1.5.0 (2026-12-29)
 
 Added

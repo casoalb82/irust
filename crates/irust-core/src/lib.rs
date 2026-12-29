@@ -22,6 +22,7 @@ pub mod nickcolor;
 pub mod nicklist;
 pub mod nickmatch;
 pub mod rejoin;
+pub mod multiline;
 pub mod split;
 pub mod servers;
 pub mod service_notices;

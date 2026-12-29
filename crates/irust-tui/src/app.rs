@@ -107,6 +107,31 @@ fn pasted_text_to_input(data: &str) -> String {
     }
 }
 
+/// A paste where the server takes multiline messages: the line breaks stay
+/// (shown as a mark) and the whole text goes out as one message.
+fn pasted_multiline(data: &str) -> Option<String> {
+    let text = data.replace("\r\n", "\n").replace('\r', "\n");
+    let text = text.trim_end_matches('\n');
+    (text.contains('\n') && !text.trim_start().starts_with('/')).then(|| text.to_string())
+}
+
+/// Line breaks only survive to a message sent where multiline is on: a command,
+/// or text bound anywhere else, gets them as spaces.
+fn flatten_unless(multiline: bool, text: String) -> String {
+    if text.contains('\n') && (!multiline || text.trim_start().starts_with('/')) {
+        pasted_text_to_input(&text)
+    } else {
+        text
+    }
+}
+
+/// Whether the window being looked at can take a multiline message.
+async fn multiline_here(servers: &Arc<Mutex<Servers>>) -> bool {
+    let key = active_history_key(servers).await;
+    let in_conversation = matches!(key, Some((_, BufferId::Channel(_) | BufferId::Query(_))));
+    in_conversation && servers.lock().await.active_state_mut().is_some_and(|st| st.multiline.is_some())
+}
+
 fn pasted_command_lines(data: &str) -> Option<Vec<String>> {
     let mut lines: Vec<&str> = data.split('\n').map(|l| l.trim_end_matches('\r')).collect();
     if lines.last().is_some_and(|l| l.is_empty()) {
@@ -549,6 +574,13 @@ async fn event_loop(
                         // means "not a bindable key at all" (a plain
                         // character) or "no override and no default"
                         // (nothing happens).
+                        // Alt+Enter: a new line inside the message, where the server takes it
+                        if key.code == KeyCode::Enter && key.modifiers.contains(KeyModifiers::ALT) {
+                            if multiline_here(&servers).await && !input_buf.is_empty() {
+                                cursor = irust_core::line_edit::insert_str(&mut input_buf, cursor, "\n");
+                            }
+                            continue;
+                        }
                         let key_name = canonical_key_name(key.code, key.modifiers);
                         let action: Option<String> = match &key_name {
                             Some(name) => {
@@ -745,7 +777,10 @@ async fn event_loop(
                                             }
                                         }
                                     }
-                                    let cleaned = pasted_text_to_input(&raw);
+                                    let multiline = multiline_here(&servers).await;
+                                    let cleaned = pasted_multiline(&raw)
+                                        .filter(|_| multiline)
+                                        .unwrap_or_else(|| pasted_text_to_input(&raw));
                                     cursor = irust_core::line_edit::insert_str(&mut input_buf, cursor, &cleaned);
                                     if !input_buf.is_empty() {
                                         let text = std::mem::take(&mut input_buf);
@@ -758,7 +793,8 @@ async fn event_loop(
                                         }
                                         let trimmed_text = text.trim_start();
                                         let is_quit = trimmed_text.starts_with("/quit");
-                                        let _ = outgoing.send(text);
+                                        let multiline = multiline_here(&servers).await;
+                                        let _ = outgoing.send(flatten_unless(multiline, text));
                                         if is_quit {
                                             return wait_for_quit_ack(terminal, quit_ack_rx, QUIT_ACK_TIMEOUT).await;
                                         }
@@ -780,7 +816,8 @@ async fn event_loop(
                                         }
                                         let trimmed_text = text.trim_start();
                                         let is_quit = trimmed_text.starts_with("/quit");
-                                        let _ = outgoing.send(text);
+                                        let multiline = multiline_here(&servers).await;
+                                        let _ = outgoing.send(flatten_unless(multiline, text));
                                         if is_quit {
                                             return wait_for_quit_ack(terminal, quit_ack_rx, QUIT_ACK_TIMEOUT).await;
                                         }
@@ -966,7 +1003,10 @@ async fn event_loop(
                                 "-",
                                 &format!("raw_len={} converted_len={}", data.len(), pasted_text_to_input(&data).len()),
                             );
-                            let inserted = pasted_text_to_input(&data);
+                            let multiline = multiline_here(&servers).await;
+                            let inserted = pasted_multiline(&data)
+                                .filter(|_| multiline)
+                                .unwrap_or_else(|| pasted_text_to_input(&data));
                             cursor = irust_core::line_edit::insert_str(&mut input_buf, cursor, &inserted);
                         }
                     }
@@ -1124,6 +1164,20 @@ async fn wait_for_quit_ack(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_multiline_paste_keeps_its_line_breaks() {
+        assert_eq!(super::pasted_multiline("one\r\ntwo\r\n").as_deref(), Some("one\ntwo"));
+        assert_eq!(super::pasted_multiline("just one\n"), None);
+        assert_eq!(super::pasted_multiline("/say a\nb"), None);
+    }
+
+    #[test]
+    fn line_breaks_are_flattened_for_commands_and_where_multiline_is_off() {
+        assert_eq!(super::flatten_unless(true, "a\nb".into()), "a\nb");
+        assert_eq!(super::flatten_unless(false, "a\nb".into()), "a b");
+        assert_eq!(super::flatten_unless(true, "/msg x a\nb".into()), "/msg x a b");
+    }
+
     use super::*;
 
     #[test]
