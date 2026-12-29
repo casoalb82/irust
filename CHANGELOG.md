@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.5.0 (2026-12-29)
 
 Added
 - `/exec` runs in the background with `-out`, `-msg`, `-notice`, `-name`, `-in`, `-close` and signals.
