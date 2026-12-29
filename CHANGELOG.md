@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- `-matchcase` makes a plain highlight case-sensitive.
 - An ignore entry can be limited to a list of channels.
 - `/notify -list|-away`, `/load -silent`, `/echo -level|-window` and `/cat -window`.
 - /ignore, /hilight: accept -regexp|irssi's `-regexp` spelling now works on `/ignore` and `/hilight`, next to `-regex`.

@@ -1,10 +1,14 @@
 fn contains_whole_word(text: &str, word: &str) -> bool {
+    contains_whole_word_cased(text, word, false)
+}
+
+fn contains_whole_word_cased(text: &str, word: &str, match_case: bool) -> bool {
     if word.is_empty() {
         return false;
     }
 
-    let text_lower = text.to_lowercase();
-    let word_lower = word.to_lowercase();
+    let (text_lower, word_lower) =
+        if match_case { (text.to_string(), word.to_string()) } else { (text.to_lowercase(), word.to_lowercase()) };
     let bytes = text_lower.as_bytes();
 
     let mut start = 0;
@@ -50,7 +54,7 @@ fn entry_matches(entry: &irust_config::HilightEntry, text: &str, sender_mask: &s
     } else if entry.is_mask {
         crate::nicklist::matches_glob(&entry.pattern, target)
     } else {
-        contains_whole_word(target, &entry.pattern)
+        contains_whole_word_cased(target, &entry.pattern, entry.match_case)
     }
 }
 
@@ -76,6 +80,15 @@ pub fn find_matching_hilight<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matchcase_makes_a_plain_hilight_case_sensitive() {
+        let e = irust_config::HilightEntry { pattern: "Foo".to_string(), match_case: true, ..Default::default() };
+        assert!(matches_any_hilight("say Foo now", "n!u@h", None, std::slice::from_ref(&e)));
+        assert!(!matches_any_hilight("say foo now", "n!u@h", None, std::slice::from_ref(&e)));
+        let e = irust_config::HilightEntry { pattern: "Foo".to_string(), ..Default::default() };
+        assert!(matches_any_hilight("say foo now", "n!u@h", None, std::slice::from_ref(&e)));
+    }
 
     #[test]
     fn plain_mention_is_detected() {

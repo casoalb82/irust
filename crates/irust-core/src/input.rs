@@ -530,6 +530,7 @@ pub enum InputAction {
         pattern: Option<String>,
         is_regex: bool,
         is_mask: bool,
+        match_case: bool,
         channels: Vec<String>,
         color: Option<String>,
         actcolor: Option<String>,
@@ -2331,6 +2332,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                     pattern: None,
                     is_regex: false,
                     is_mask: false,
+                match_case: false,
                     channels: Vec::new(),
                     color: None,
                     actcolor: None,
@@ -2340,6 +2342,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             let mut parts = trimmed.split_whitespace();
             let mut is_regex = false;
             let mut is_mask = false;
+            let mut match_case = false;
             let mut channels = Vec::new();
             let mut color = None;
             let mut actcolor = None;
@@ -2353,6 +2356,13 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                     }
                     "-mask" => {
                         is_mask = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-matchcase" => {
+                        match_case = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-word" => {
                         next = parts.next().unwrap_or("");
                     }
                     "-channels" => {
@@ -2390,7 +2400,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 // entry that will never match anything.
                 return InputAction::Unknown(line.to_string());
             }
-            InputAction::Hilight { pattern: Some(pattern), is_regex, is_mask, channels, color, actcolor, priority }
+            InputAction::Hilight { pattern: Some(pattern), is_regex, is_mask, match_case, channels, color, actcolor, priority }
         }
         "dehilight" => {
             let word = arg.trim();
@@ -5960,6 +5970,7 @@ mod tests {
                 pattern: None,
                 is_regex: false,
                 is_mask: false,
+                match_case: false,
                 channels: Vec::new(),
                 color: None,
                 actcolor: None,
@@ -5977,6 +5988,7 @@ mod tests {
                 pattern: Some("urgent".to_string()),
                 is_regex: false,
                 is_mask: false,
+                match_case: false,
                 channels: Vec::new(),
                 color: None,
                 actcolor: None,
@@ -5994,6 +6006,7 @@ mod tests {
                 pattern: Some("^Bad.*Bot$".to_string()),
                 is_regex: true,
                 is_mask: true,
+                match_case: false,
                 channels: vec!["#ops".to_string(), "#routing".to_string()],
                 color: None,
                 actcolor: None,
@@ -6011,6 +6024,7 @@ mod tests {
                 pattern: Some("urgent".to_string()),
                 is_regex: false,
                 is_mask: false,
+                match_case: false,
                 channels: vec!["#ops".to_string()],
                 color: Some("203".to_string()),
                 actcolor: None,
@@ -6036,6 +6050,7 @@ mod tests {
                 pattern: Some("urgent".to_string()),
                 is_regex: false,
                 is_mask: false,
+                match_case: false,
                 channels: Vec::new(),
                 color: None,
                 actcolor: Some("yellow".to_string()),
@@ -6053,6 +6068,7 @@ mod tests {
                 pattern: Some("urgent".to_string()),
                 is_regex: false,
                 is_mask: false,
+                match_case: false,
                 channels: Vec::new(),
                 color: None,
                 actcolor: None,

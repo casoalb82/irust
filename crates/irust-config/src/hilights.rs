@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct HilightEntry {
     pub pattern: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub match_case: bool,
     /// `/hilight -regexp` -- `pattern` is a regex instead of a literal
     /// word/mask.
     #[serde(default)]
@@ -141,6 +143,7 @@ mod tests {
                 color: None,
                 actcolor: None,
                 priority: 0,
+                match_case: false,
             }]
         );
     }
