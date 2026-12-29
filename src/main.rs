@@ -3105,6 +3105,13 @@ async fn run_server(
                             };
                             push_status(&servers, &tag, status).await;
                         }
+                        InputAction::RawlogSave(path) => {
+                            let status = match conn.save_rawlog(std::path::Path::new(&path)) {
+                                Ok(n) => format!("-- rawlog: saved {n} lines to {path}"),
+                                Err(e) => format!("-- rawlog: failed to save {path}: {e}"),
+                            };
+                            push_status(&servers, &tag, status).await;
+                        }
                         InputAction::RawlogClose => {
                             let status = if conn.close_rawlog() {
                                 "-- rawlog: closed".to_string()
