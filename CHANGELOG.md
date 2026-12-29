@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- Resize the focused split pane.
 - Chooses how many raw lines are kept (default 200).
 - The usual irssi `/window` subcommands.
 - The last raw lines are kept in memory and `/rawlog save <file>` writes them out.

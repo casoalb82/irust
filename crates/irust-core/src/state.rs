@@ -132,6 +132,39 @@ pub struct SplitPane {
     pub scroll_offset: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SplitAdjust {
+    #[default]
+    Equal,
+    Delta(i32),
+    Fixed(u16),
+}
+
+impl SplitAdjust {
+    pub fn main_size(self, total: u16, panes: u16) -> u16 {
+        const MIN: u16 = 3;
+        if panes <= 1 {
+            return total;
+        }
+        let equal = total / panes;
+        let wanted = match self {
+            SplitAdjust::Equal => i32::from(equal),
+            SplitAdjust::Delta(d) => i32::from(equal) + d,
+            SplitAdjust::Fixed(n) => i32::from(n),
+        };
+        let max = i32::from(total) - i32::from(MIN) * (i32::from(panes) - 1);
+        wanted.clamp(i32::from(MIN), max.max(i32::from(MIN))) as u16
+    }
+
+    pub fn nudged(self, n: i32) -> SplitAdjust {
+        match self {
+            SplitAdjust::Equal => SplitAdjust::Delta(n),
+            SplitAdjust::Delta(d) => SplitAdjust::Delta(d + n),
+            SplitAdjust::Fixed(f) => SplitAdjust::Fixed((i32::from(f) + n).clamp(1, i32::from(u16::MAX)) as u16),
+        }
+    }
+}
+
 /// See `ClientState::split_orientation`'s own doc comment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SplitOrientation {
@@ -194,6 +227,7 @@ pub struct ClientState {
     pub active_scroll_offset: usize,
     pub split_panes: Vec<SplitPane>,
     pub split_orientation: SplitOrientation,
+    pub split_main_adjust: SplitAdjust,
     pub connected: bool,
     pub nick_registration_retries: u8,
     /// `true` once the end of this connection's MOTD (376/422) has been
@@ -336,6 +370,7 @@ impl ClientState {
             active_scroll_offset: 0,
             split_panes: Vec::new(),
             split_orientation: SplitOrientation::default(),
+            split_main_adjust: SplitAdjust::default(),
             connected: false,
             nick_registration_retries: 0,
             motd_got: false,
@@ -407,6 +442,7 @@ impl ClientState {
             active_scroll_offset: 0,
             split_panes: Vec::new(),
             split_orientation: SplitOrientation::default(),
+            split_main_adjust: SplitAdjust::default(),
             connected: false,
             nick_registration_retries: 0,
             motd_got: false,
@@ -1628,6 +1664,17 @@ mod tests {
         let id = st.create_empty_window();
         assert!(st.close_buffer(&id));
         assert!(!st.buffer_ids().contains(&id));
+    }
+
+    #[test]
+    fn split_adjust_sizes_the_focused_pane_and_keeps_room_for_the_others() {
+        assert_eq!(SplitAdjust::Equal.main_size(30, 3), 10);
+        assert_eq!(SplitAdjust::Equal.main_size(30, 1), 30);
+        assert_eq!(SplitAdjust::Equal.nudged(4).main_size(30, 3), 14);
+        assert_eq!(SplitAdjust::Equal.nudged(-4).main_size(30, 3), 6);
+        assert_eq!(SplitAdjust::Fixed(20).main_size(30, 3), 20);
+        assert_eq!(SplitAdjust::Fixed(29).main_size(30, 3), 24);
+        assert_eq!(SplitAdjust::Equal.nudged(-50).main_size(30, 3), 3);
     }
 
     #[test]

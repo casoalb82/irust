@@ -436,6 +436,7 @@ pub enum InputAction {
     CycleBuffer {
         forward: bool,
     },
+    SplitResize(SplitResize),
     /// `/window name <name>` -- a cosmetic display-name override for
     /// the active buffer (irssi's own `WINDOW NAME`). Never touches the
     /// real channel/query name any wire command targets.
@@ -720,6 +721,13 @@ pub const NAMES_HALFOPS: u8 = 2;
 pub const NAMES_VOICES: u8 = 4;
 pub const NAMES_NORMAL: u8 = 8;
 pub const NAMES_COUNT: u8 = 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitResize {
+    Nudge(i32),
+    Size(u16),
+    Balance,
+}
 
 fn take_flags<'a>(arg: &'a str, known: &[&str]) -> (Vec<String>, &'a str) {
     let mut flags = Vec::new();
@@ -2074,6 +2082,26 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                         _ => InputAction::Split { target: t.to_string(), orientation },
                     },
                 }
+            } else if first.eq_ignore_ascii_case("grow") || first.eq_ignore_ascii_case("shrink") {
+                let n = match it.next().unwrap_or("").trim() {
+                    "" => 1,
+                    t => match t.parse::<i32>() {
+                        Ok(n) if n > 0 => n,
+                        _ => return InputAction::Unknown(line.to_string()),
+                    },
+                };
+                InputAction::SplitResize(if first.eq_ignore_ascii_case("grow") {
+                    SplitResize::Nudge(n)
+                } else {
+                    SplitResize::Nudge(-n)
+                })
+            } else if first.eq_ignore_ascii_case("size") {
+                match it.next().unwrap_or("").trim().parse::<u16>() {
+                    Ok(n) if n > 0 => InputAction::SplitResize(SplitResize::Size(n)),
+                    _ => InputAction::Unknown(line.to_string()),
+                }
+            } else if first.eq_ignore_ascii_case("balance") {
+                InputAction::SplitResize(SplitResize::Balance)
             } else if first.eq_ignore_ascii_case("close") || first.eq_ignore_ascii_case("kill") {
                 let rest = it.next().unwrap_or("").trim();
                 match rest.parse::<usize>() {
@@ -5847,6 +5875,16 @@ mod tests {
         assert_eq!(parse_input(&state(), "/window goto 2"), InputAction::SwitchBufferByIndex(2));
         assert_eq!(parse_input(&state(), "/window goto #foo"), InputAction::SwitchBuffer("#foo".to_string()));
         assert_eq!(parse_input(&state(), "/window refnum 4"), InputAction::SwitchBufferByIndex(4));
+    }
+
+    #[test]
+    fn window_grow_shrink_size_balance() {
+        assert_eq!(parse_input(&state(), "/window grow"), InputAction::SplitResize(SplitResize::Nudge(1)));
+        assert_eq!(parse_input(&state(), "/window grow 5"), InputAction::SplitResize(SplitResize::Nudge(5)));
+        assert_eq!(parse_input(&state(), "/window shrink 2"), InputAction::SplitResize(SplitResize::Nudge(-2)));
+        assert_eq!(parse_input(&state(), "/window size 12"), InputAction::SplitResize(SplitResize::Size(12)));
+        assert_eq!(parse_input(&state(), "/window balance"), InputAction::SplitResize(SplitResize::Balance));
+        assert_eq!(parse_input(&state(), "/window size x"), InputAction::Unknown("/window size x".to_string()));
     }
 
     #[test]
