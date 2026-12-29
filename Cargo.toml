@@ -10,7 +10,7 @@ license = "MIT OR Apache-2.0"
 
 [package]
 name = "irust"
-version = "1.4.5"
+version = "1.5.0"
 edition = "2021"
 authors = ["abcX"]
 license.workspace = true
