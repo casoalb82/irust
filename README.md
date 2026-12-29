@@ -6,7 +6,10 @@ know irssi you already know most of it.
 
 ![irust in a terminal: a channel with its nicklist, window bar and status line](docs/screenshot.png)
 
-**Try it** (needs a C compiler, `cmake` and Rust):
+**Try it:** on 64-bit Linux, download the binary from the
+[latest release](https://github.com/casoalb82/irust/releases/latest), unpack it and run `./irust`.
+
+Or build it yourself (needs a C compiler, `cmake` and Rust):
 
 ```bash
 cargo install --git https://github.com/casoalb82/irust irust
