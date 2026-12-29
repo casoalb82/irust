@@ -2033,7 +2033,7 @@ async fn run_server(
     // `lag_pong_miss_limit`'s own doc comment.
     let mut lag_pongs_missed: u32 = 0;
 
-    let mut notify_list: Vec<String> = Vec::new();
+    let mut notify_list: Vec<String> = irust_config::load_notify(&tag);
     let mut notify_online: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut notify_check_pending = false;
     let mut notify_interval = tokio::time::interval(notify_check_interval());
@@ -4006,6 +4006,7 @@ async fn run_server(
                                             .state(&tag)
                                             .is_some_and(|st| st.monitor_limit.is_some());
                                         notify_list.push(key.clone());
+                                        let _ = irust_config::save_notify(&tag, &notify_list);
                                         if using_monitor {
                                             let _ = conn.write_line(&format!("MONITOR + {key}")).await;
                                             push_status(&servers, &tag, format!("-- now notifying about {nick}"))
@@ -4050,6 +4051,7 @@ async fn run_server(
                                     .state(&tag)
                                     .is_some_and(|st| st.monitor_limit.is_some());
                                 notify_list.retain(|n| n != &key);
+                                let _ = irust_config::save_notify(&tag, &notify_list);
                                 notify_online.remove(&key);
                                 if using_monitor {
                                     let _ = conn.write_line(&format!("MONITOR - {key}")).await;
