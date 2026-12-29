@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- `/names` on a joined channel prints the nicklist irust already has; `-ops`, `-halfops`, `-voices`, `-normal` and `-count` filter it.
 - `/connect` takes `-starttls` and `-disallow_starttls`.
 - `/lastlog` takes `-regexp`, `-word` and `-count`.
 - `/set -clear <key>` empties a setting, `/set -default <key>` restores the built-in value.

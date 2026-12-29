@@ -378,6 +378,10 @@ pub enum InputAction {
         channel: Option<String>,
         masks: Vec<String>,
     },
+    NamesLocal {
+        channel: String,
+        flags: u8,
+    },
     Quiet {
         channel: Option<String>,
         mask: String,
@@ -701,6 +705,12 @@ fn auto_complete_nick(state: &ClientState, line: &str) -> Option<String> {
         &crate::nick_completion::Options::from_settings(),
     )
 }
+
+pub const NAMES_OPS: u8 = 1;
+pub const NAMES_HALFOPS: u8 = 2;
+pub const NAMES_VOICES: u8 = 4;
+pub const NAMES_NORMAL: u8 = 8;
+pub const NAMES_COUNT: u8 = 16;
 
 fn take_flags<'a>(arg: &'a str, known: &[&str]) -> (Vec<String>, &'a str) {
     let mut flags = Vec::new();
@@ -1871,6 +1881,38 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
         // NAMES/WHO with no explicit channel default to the active one
         // (irssi's own cmd_names/cmd_who), not a bare server-wide query.
         "names" | "who" => {
+            let (nflags, arg) = if cmd == "names" {
+                take_flags(arg, &["ops", "halfops", "voices", "normal", "count"])
+            } else {
+                (Vec::new(), arg)
+            };
+            if cmd == "names" {
+                let chan = if arg.is_empty() || arg == "*" {
+                    match &state.active_buffer {
+                        BufferId::Channel(key) => Some(key.clone()),
+                        _ => None,
+                    }
+                } else if arg.contains(',') || arg == "**" {
+                    None
+                } else {
+                    Some(arg.to_lowercase())
+                };
+                if let Some(key) = chan {
+                    if let Some(c) = state.channels.get(&key) {
+                        let mut flags = 0u8;
+                        for f in &nflags {
+                            flags |= match f.as_str() {
+                                "ops" => NAMES_OPS,
+                                "halfops" => NAMES_HALFOPS,
+                                "voices" => NAMES_VOICES,
+                                "normal" => NAMES_NORMAL,
+                                _ => NAMES_COUNT,
+                            };
+                        }
+                        return InputAction::NamesLocal { channel: c.display_name.clone(), flags };
+                    }
+                }
+            }
             let target = if arg.is_empty() {
                 match &state.active_buffer {
                     BufferId::Channel(key) => state.channels.get(key).map(|c| c.display_name.clone()),
@@ -5654,6 +5696,30 @@ mod tests {
     }
 
     #[test]
+    fn names_on_a_joined_channel_is_local_and_takes_filters() {
+        assert_eq!(
+            parse_input(&state(), "/names"),
+            InputAction::NamesLocal { channel: "#irust-test".to_string(), flags: 0 }
+        );
+        assert_eq!(
+            parse_input(&state(), "/names -ops -voices #irust-test"),
+            InputAction::NamesLocal { channel: "#irust-test".to_string(), flags: NAMES_OPS | NAMES_VOICES }
+        );
+        assert_eq!(
+            parse_input(&state(), "/names -count"),
+            InputAction::NamesLocal { channel: "#irust-test".to_string(), flags: NAMES_COUNT }
+        );
+        assert_eq!(
+            parse_input(&state(), "/names #elsewhere"),
+            InputAction::ServerCommand { command: "NAMES".to_string(), rest: "#elsewhere".to_string() }
+        );
+        assert_eq!(
+            parse_input(&state(), "/names **"),
+            InputAction::ServerCommand { command: "NAMES".to_string(), rest: "**".to_string() }
+        );
+    }
+
+    #[test]
     fn set_clear_and_default_flags() {
         assert_eq!(
             parse_input(&state(), "/set -clear bell"),
@@ -6869,10 +6935,7 @@ mod tests {
         let action = parse_input(&state(), "/names");
         assert_eq!(
             action,
-            InputAction::ServerCommand {
-                command: "NAMES".to_string(),
-                rest: "#irust-test".to_string()
-            }
+            InputAction::NamesLocal { channel: "#irust-test".to_string(), flags: 0 }
         );
         let action = parse_input(&state(), "/who");
         assert_eq!(
