@@ -519,6 +519,7 @@ pub enum InputAction {
         is_regex: bool,
         is_except: bool,
         is_replies: bool,
+        channels: Vec<String>,
         time_secs: Option<u64>,
     },
     /// `/unignore <id>|<mask>` -- `<id>` is the 1-based position in the
@@ -2249,6 +2250,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                     is_regex: false,
                     is_except: false,
                     is_replies: false,
+                    channels: Vec::new(),
                     time_secs: None,
                 };
             }
@@ -2257,11 +2259,20 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             let mut is_except = false;
             let mut is_replies = false;
             let mut time_secs = None;
+            let mut channels: Vec<String> = Vec::new();
             let mut next = parts.next().unwrap_or("");
             loop {
                 match next {
                     "-regex" | "-regexp" => {
                         is_regex = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-channels" => {
+                        let list = parts.next().unwrap_or("");
+                        if list.is_empty() {
+                            return InputAction::Unknown(line.to_string());
+                        }
+                        channels = list.split(',').filter(|c| !c.is_empty()).map(str::to_string).collect();
                         next = parts.next().unwrap_or("");
                     }
                     "-except" => {
@@ -2304,7 +2315,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 }
                 levels.push(lower);
             }
-            InputAction::Ignore { mask: Some(mask), levels, is_regex, is_except, is_replies, time_secs }
+            InputAction::Ignore { mask: Some(mask), levels, is_regex, is_except, is_replies, channels, time_secs }
         }
         "unignore" => {
             let mask = arg.trim();
@@ -5759,6 +5770,18 @@ mod tests {
     }
 
     #[test]
+    fn ignore_channels_limits_the_entry_to_those_channels() {
+        match parse_input(&state(), "/ignore -channels #a,#b *!*@spam.example ALL") {
+            InputAction::Ignore { channels, mask, .. } => {
+                assert_eq!(channels, vec!["#a".to_string(), "#b".to_string()]);
+                assert_eq!(mask.as_deref(), Some("*!*@spam.example"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(parse_input(&state(), "/ignore -channels"), InputAction::Unknown("/ignore -channels".to_string()));
+    }
+
+    #[test]
     fn set_clear_and_default_flags() {
         assert_eq!(
             parse_input(&state(), "/set -clear bell"),
@@ -6293,6 +6316,7 @@ mod tests {
                 is_regex: false,
                 is_except: false,
                 is_replies: false,
+                channels: Vec::new(),
                 time_secs: None,
             }
         );
@@ -6309,6 +6333,7 @@ mod tests {
                 is_regex: false,
                 is_except: false,
                 is_replies: false,
+                channels: Vec::new(),
                 time_secs: None,
             }
         );
@@ -6325,6 +6350,7 @@ mod tests {
                 is_regex: false,
                 is_except: false,
                 is_replies: false,
+                channels: Vec::new(),
                 time_secs: None,
             }
         );
@@ -6341,6 +6367,7 @@ mod tests {
                 is_regex: false,
                 is_except: false,
                 is_replies: false,
+                channels: Vec::new(),
                 time_secs: None,
             }
         );
@@ -6357,6 +6384,7 @@ mod tests {
                 is_regex: true,
                 is_except: false,
                 is_replies: false,
+                channels: Vec::new(),
                 time_secs: None,
             }
         );
@@ -6373,6 +6401,7 @@ mod tests {
                 is_regex: true,
                 is_except: false,
                 is_replies: false,
+                channels: Vec::new(),
                 time_secs: None,
             }
         );
@@ -6389,6 +6418,7 @@ mod tests {
                 is_regex: false,
                 is_except: true,
                 is_replies: false,
+                channels: Vec::new(),
                 time_secs: None,
             }
         );
@@ -6405,6 +6435,7 @@ mod tests {
                 is_regex: false,
                 is_except: false,
                 is_replies: true,
+                channels: Vec::new(),
                 time_secs: None,
             }
         );
@@ -6421,6 +6452,7 @@ mod tests {
                 is_regex: true,
                 is_except: true,
                 is_replies: true,
+                channels: Vec::new(),
                 time_secs: None,
             }
         );
@@ -6437,6 +6469,7 @@ mod tests {
                 is_regex: false,
                 is_except: false,
                 is_replies: false,
+                channels: Vec::new(),
                 time_secs: Some(300),
             }
         );
@@ -6453,6 +6486,7 @@ mod tests {
                 is_regex: true,
                 is_except: false,
                 is_replies: false,
+                channels: Vec::new(),
                 time_secs: Some(3600),
             }
         );
