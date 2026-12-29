@@ -556,6 +556,20 @@ impl ClientState {
         }
     }
 
+    pub fn mark_away_all_buffers(&mut self) {
+        let now = crate::buffer::now_epoch();
+        self.status.away_mark = Some(now);
+        for chan in self.channels.values_mut() {
+            chan.buffer.away_mark = Some(now);
+        }
+        for buf in self.query_buffers.values_mut() {
+            buf.away_mark = Some(now);
+        }
+        for buf in self.empty_windows.values_mut() {
+            buf.away_mark = Some(now);
+        }
+    }
+
     pub fn push_daychange_to_all_buffers(&mut self, date: chrono::NaiveDate) {
         let text = format!("-- Day changed to {}", date.format("%d %b %Y"));
         self.status.push_system_daychange(text.clone());

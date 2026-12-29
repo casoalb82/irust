@@ -61,7 +61,7 @@ const NAMES: [&str; 23] = [
     "HILIGHTS",
 ];
 
-fn level_get(name: &str) -> u32 {
+pub fn level_get(name: &str) -> u32 {
     if name.eq_ignore_ascii_case("ALL") || name == "*" {
         return ALL;
     }

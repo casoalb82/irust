@@ -390,11 +390,13 @@ fn cmd_detail_for(cmd: &str) -> Option<Vec<String>> {
         "hash" => (&["/hash  - ircd hash-table stats (oper, if supported)"], None),
         "lastlog" => (
             &[
-                "/lastlog [-] [-regexp] [-case] [-word] [-date] [-new] [-before N] [-after N] [-N] [-count N] [-file path] <pattern> [count]",
-                "  search the active buffer's scrollback.  -: no header line   -date: add the day   -new: only since the previous /lastlog",
-                "  -before/-after/-N: lines of context around each match",
+                "/lastlog [-] [-clear] [-new|-away] [-window <ref>] [-<level>...] [-regexp] [-case] [-word] [-date] [-count] [-force]",
+                "         [-before [N]] [-after [N]] [-N] [-file path] [<pattern>] [<count> [<start>]]",
+                "  search the active window's scrollback.  -: no header   -clear: remove earlier lastlog output",
+                "  -new: only since the previous /lastlog   -away: only since you went away   -count: just how many match",
+                "  -<level>: only lines of that level (-joins, -hilight, -msgs ...)   -before/-after/-N: context lines",
             ],
-            Some("/lastlog -case outage 20"),
+            Some("/lastlog -joins -date 20"),
         ),
         "log" => (
             &[
@@ -2875,38 +2877,106 @@ async fn run_server(
                                 }
                             }
                         }
-                        InputAction::Lastlog { pattern, is_regex, case_sensitive, count, file, quiet, date, new_only, before, after } => {
+                        InputAction::Lastlog {
+                            pattern,
+                            is_regex,
+                            case_sensitive,
+                            count,
+                            file,
+                            quiet,
+                            date,
+                            new_only,
+                            before,
+                            after,
+                            clear,
+                            away_only,
+                            window,
+                            level,
+                            count_only,
+                            force,
+                            start,
+                        } => {
                             if let Some(st) = servers.lock().await.state_mut(&tag) {
-                                let buf = st.current_buffer_mut();
-                                let opts = irust_core::LastlogOpts {
-                                    since: if new_only { buf.lastlog_mark } else { None },
-                                    before,
-                                    after,
-                                    date,
+                                if clear {
+                                    st.current_buffer_mut().remove_lastlog_lines();
+                                }
+                                if clear && pattern.is_empty() {
+                                    let _ = redraw_tx.send(());
+                                    continue;
+                                }
+                                let target_id = match window.as_deref() {
+                                    None => Ok(st.active_buffer.clone()),
+                                    Some(w) => match w.parse::<usize>() {
+                                        Ok(n) => st
+                                            .buffer_summaries()
+                                            .get(n.wrapping_sub(1))
+                                            .map(|s| s.id.clone())
+                                            .ok_or_else(|| format!("-- lastlog: no window number {n}")),
+                                        Err(_) => resolve_buffer_by_name(st, w),
+                                    },
                                 };
-                                let matches = buf.lastlog_ext(&pattern, is_regex, case_sensitive, count, &opts);
-                                if let Some(path) = file {
+                                let target_id = match target_id {
+                                    Ok(id) => id,
+                                    Err(msg) => {
+                                        st.current_buffer_mut().push_system_warning(msg);
+                                        let _ = redraw_tx.send(());
+                                        continue;
+                                    }
+                                };
+                                let since = st.buffer(&target_id).and_then(|b| {
+                                    if new_only {
+                                        b.lastlog_mark
+                                    } else if away_only {
+                                        b.away_mark
+                                    } else {
+                                        None
+                                    }
+                                });
+                                let opts = irust_core::LastlogOpts { since, level, before, after, date };
+                                let all = st
+                                    .buffer(&target_id)
+                                    .map(|b| b.lastlog_ext(&pattern, is_regex, case_sensitive, None, &opts))
+                                    .unwrap_or_default();
+                                let matches: Vec<String> = match count {
+                                    Some(c) => {
+                                        let end = all.len().saturating_sub(start);
+                                        let begin = end.saturating_sub(c);
+                                        all[begin..end].to_vec()
+                                    }
+                                    None => all,
+                                };
+                                if let Some(b) = st.buffer_mut(&target_id) {
+                                    b.lastlog_mark = Some(irust_core::buffer::now_epoch());
+                                }
+                                let buf = st.current_buffer_mut();
+                                if count_only {
+                                    buf.push_system(format!("-- lastlog: {} lines match", matches.len()));
+                                } else if let Some(path) = file {
                                     let note = match std::fs::write(&path, matches.join("\n") + if matches.is_empty() { "" } else { "\n" }) {
                                         Ok(()) => format!("-- lastlog: wrote {} matches to {path}", matches.len()),
                                         Err(e) => format!("-- lastlog: can't write {path}: {e}"),
                                     };
                                     buf.push_system(note);
+                                } else if matches.len() > 1000 && !force {
+                                    buf.push_system(format!(
+                                        "-- lastlog: {} lines match, too many to show (use -force, or narrow it down)",
+                                        matches.len()
+                                    ));
                                 } else if matches.is_empty() {
                                     if !quiet {
-                                        buf.push_system(format!("-- lastlog: no matches for {pattern:?}"));
+                                        buf.push_system_lastlog(format!("-- lastlog: no matches for {pattern:?}"));
                                     }
                                 } else {
                                     if !quiet {
-                                        buf.push_system(format!(
+                                        buf.push_system_lastlog(format!(
                                             "-- lastlog: {} matches for {pattern:?}",
                                             matches.len()
                                         ));
                                     }
                                     for m in matches {
-                                        buf.push_system(format!("-- {m}"));
+                                        buf.push_system_lastlog(format!("-- {m}"));
                                     }
                                 }
-                                buf.lastlog_mark = Some(irust_core::buffer::now_epoch());
                             }
                             let _ = redraw_tx.send(());
                         }

@@ -23,6 +23,7 @@ pub enum SystemKind {
     Warning,
     DayChange,
     Wallops,
+    Lastlog,
     Other,
 }
 
@@ -206,6 +207,7 @@ pub struct Buffer {
     pub capacity: usize,
     log_path: Option<PathBuf>,
     pub lastlog_mark: Option<i64>,
+    pub away_mark: Option<i64>,
     logging_stopped: bool,
     /// The log file the `log_open_string` banner was last written to, so
     /// it is written once per opened file and `log_close_string` goes to
@@ -239,6 +241,7 @@ impl Buffer {
             capacity: irust_config::settings::SCROLLBACK_LINES.load(std::sync::atomic::Ordering::Relaxed) as usize,
             log_path: None,
             lastlog_mark: None,
+            away_mark: None,
             logging_stopped: false,
             log_opened: None,
             has_unread: false,
@@ -369,6 +372,16 @@ impl Buffer {
 
     pub fn push_system_daychange(&mut self, line: impl Into<String>) {
         self.push_system_kind(line, SystemKind::DayChange);
+    }
+
+    pub fn push_system_lastlog(&mut self, line: impl Into<String>) {
+        self.push_system_kind(line, SystemKind::Lastlog);
+    }
+
+    pub fn remove_lastlog_lines(&mut self) -> usize {
+        let before = self.lines.len();
+        self.lines.retain(|l| !matches!(l, BufferLine::System { kind: SystemKind::Lastlog, .. }));
+        before - self.lines.len()
     }
 
     pub fn push_system_wallops(&mut self, line: impl Into<String>) {
@@ -620,7 +633,10 @@ impl Buffer {
             .iter()
             .enumerate()
             .filter(|(_, line)| {
-                opts.since.is_none_or(|t| line.time().is_some_and(|lt| lt > t)) && matches(line)
+                !matches!(line, BufferLine::System { kind: SystemKind::Lastlog, .. })
+                    && opts.since.is_none_or(|t| line.time().is_some_and(|lt| lt >= t))
+                    && (opts.level == 0 || crate::activity::line_level(line, &self.name) & opts.level != 0)
+                    && matches(line)
             })
             .map(|(i, _)| i)
             .collect();
@@ -661,6 +677,7 @@ impl Buffer {
 #[derive(Debug, Clone, Default)]
 pub struct LastlogOpts {
     pub since: Option<i64>,
+    pub level: u32,
     pub before: usize,
     pub after: usize,
     pub date: bool,
@@ -929,6 +946,21 @@ mod tests {
         let dated = LastlogOpts { date: true, ..Default::default() };
         let r = buf.lastlog_ext("match g", false, false, None, &dated);
         assert!(r[0].len() > 10 && r[0].as_bytes()[4] == b'-', "got: {r:?}");
+    }
+
+    #[test]
+    fn lastlog_level_clear_and_own_output_excluded() {
+        let mut buf = Buffer::new("#chatnet");
+        buf.push_chat("sh", 0, None, "hello there", false);
+        buf.push_system_join("-- sh joined #chatnet");
+        buf.push_system_lastlog("-- lastlog: hello");
+        assert_eq!(buf.lastlog_ext("hello", false, false, None, &LastlogOpts::default()).len(), 1);
+        let joins = LastlogOpts { level: irust_config::levels::JOINS, ..Default::default() };
+        let r = buf.lastlog_ext("", false, false, None, &joins);
+        assert_eq!(r.len(), 1, "got: {r:?}");
+        assert!(r[0].contains("joined"));
+        assert_eq!(buf.remove_lastlog_lines(), 1);
+        assert_eq!(buf.lines.len(), 2);
     }
 
     #[test]

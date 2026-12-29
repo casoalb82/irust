@@ -146,7 +146,7 @@ fn render_line(line: &BufferLine, text_colors: bool) -> Line<'static> {
                 // embedded mIRC-coded bits (bold nick, gray brackets)
                 // rather than washing the whole line.
                 SystemKind::Whois => Color::Reset,
-                SystemKind::Other => Color::Reset,
+                SystemKind::Other | SystemKind::Lastlog => Color::Reset,
                 SystemKind::Notice => theme.notice,
                 SystemKind::Server => theme.join,
                 SystemKind::Warning => theme.leave,

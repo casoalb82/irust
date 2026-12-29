@@ -39,6 +39,7 @@ pub fn line_level(line: &BufferLine, buffer_name: &str) -> u32 {
             // irssi prints the midnight marker with MSGLEVEL_NEVER.
             SystemKind::DayChange => levels::NEVER,
             SystemKind::Wallops => levels::WALLOPS,
+            SystemKind::Lastlog => levels::CLIENTCRAP,
             SystemKind::Other => levels::CRAP,
         },
     }

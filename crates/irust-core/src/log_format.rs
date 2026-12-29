@@ -23,7 +23,7 @@ pub fn line_level(line: &BufferLine, in_query: bool) -> Option<u32> {
             SystemKind::Wallops => bit("wallops"),
             SystemKind::Warning => bit("clienterrors"),
             SystemKind::Whois | SystemKind::DayChange => bit("crap"),
-            SystemKind::Other => return None,
+            SystemKind::Other | SystemKind::Lastlog => return None,
         },
     })
 }
