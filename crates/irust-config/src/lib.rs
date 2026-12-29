@@ -12,6 +12,7 @@ pub mod layout;
 pub mod levels;
 pub mod lookandfeel;
 pub mod network;
+pub mod notify;
 pub mod nick_colors;
 pub mod perms;
 pub mod presets;
@@ -42,6 +43,7 @@ pub use layout::{
     has_saved_layout, load_all_layouts, load_layout, reset_all_layouts, save_layout, LayoutChannel, NetworkLayout,
 };
 pub use network::{NetworkPreset, ServerAddr};
+pub use notify::{load_notify, save_notify};
 pub use nick_colors::{load_nick_colors, save_nick_colors};
 pub use presets::builtin_presets;
 pub use quit_messages::{load_quit_messages, save_quit_messages};
