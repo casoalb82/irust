@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- `/lastlog -file` writes the matches to a file; `/list -yes` is no longer sent to the server.
 - On by default, so replayed backlog keeps its real times.
 - Controlled by `show_names_on_join` and `show_names_on_join_limit`.
 - Settings for the names layout and the notify polling interval.

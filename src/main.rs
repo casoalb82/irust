@@ -2858,11 +2858,17 @@ async fn run_server(
                                 }
                             }
                         }
-                        InputAction::Lastlog { pattern, is_regex, case_sensitive, count } => {
+                        InputAction::Lastlog { pattern, is_regex, case_sensitive, count, file } => {
                             if let Some(st) = servers.lock().await.state_mut(&tag) {
                                 let buf = st.current_buffer_mut();
                                 let matches = buf.lastlog(&pattern, is_regex, case_sensitive, count);
-                                if matches.is_empty() {
+                                if let Some(path) = file {
+                                    let note = match std::fs::write(&path, matches.join("\n") + if matches.is_empty() { "" } else { "\n" }) {
+                                        Ok(()) => format!("-- lastlog: wrote {} matches to {path}", matches.len()),
+                                        Err(e) => format!("-- lastlog: can't write {path}: {e}"),
+                                    };
+                                    buf.push_system(note);
+                                } else if matches.is_empty() {
                                     buf.push_system(format!("-- lastlog: no matches for {pattern:?}"));
                                 } else {
                                     buf.push_system(format!(
