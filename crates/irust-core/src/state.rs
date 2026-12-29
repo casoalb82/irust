@@ -228,6 +228,7 @@ pub struct ClientState {
     pub split_panes: Vec<SplitPane>,
     pub split_orientation: SplitOrientation,
     pub split_main_adjust: SplitAdjust,
+    pub dcc_mirc: std::collections::HashMap<String, bool>,
     pub connected: bool,
     pub nick_registration_retries: u8,
     /// `true` once the end of this connection's MOTD (376/422) has been
@@ -371,6 +372,7 @@ impl ClientState {
             split_panes: Vec::new(),
             split_orientation: SplitOrientation::default(),
             split_main_adjust: SplitAdjust::default(),
+            dcc_mirc: std::collections::HashMap::new(),
             connected: false,
             nick_registration_retries: 0,
             motd_got: false,
@@ -443,6 +445,7 @@ impl ClientState {
             split_panes: Vec::new(),
             split_orientation: SplitOrientation::default(),
             split_main_adjust: SplitAdjust::default(),
+            dcc_mirc: std::collections::HashMap::new(),
             connected: false,
             nick_registration_retries: 0,
             motd_got: false,
