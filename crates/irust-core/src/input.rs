@@ -608,6 +608,7 @@ pub enum InputAction {
         is_regex: bool,
         case_sensitive: bool,
         count: Option<usize>,
+        file: Option<String>,
     },
     Log {
         action: LogToggle,
@@ -1611,7 +1612,8 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
         // its own default is the exact same raw passthrough irust now
         // does.
         | "squery" | "servlist" => {
-            InputAction::ServerCommand { command: cmd.to_uppercase(), rest: arg.to_string() }
+            let rest = if cmd.eq_ignore_ascii_case("list") { take_flags(arg, &["yes"]).1 } else { arg };
+            InputAction::ServerCommand { command: cmd.to_uppercase(), rest: rest.to_string() }
         }
         // `/sconnect <new server> [[<port>] <existing server>]` -- irssi's
         // `cmd_sconnect` (irc-commands.c) is just `CONNECT <args>`: an oper
@@ -1661,6 +1663,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
             let mut case_sensitive = false;
             let mut whole_word = false;
             let mut count_flag: Option<usize> = None;
+            let mut file: Option<String> = None;
             let mut next = parts.next().unwrap_or("");
             loop {
                 match next {
@@ -1670,6 +1673,13 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                     }
                     "-word" => {
                         whole_word = true;
+                        next = parts.next().unwrap_or("");
+                    }
+                    "-file" => {
+                        match parts.next() {
+                            Some(f) => file = Some(f.to_string()),
+                            None => return InputAction::Unknown(line.to_string()),
+                        }
                         next = parts.next().unwrap_or("");
                     }
                     "-count" => {
@@ -1714,7 +1724,7 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                 pattern = format!("{}\\b{body}\\b", if case_sensitive { "" } else { "(?i)" });
                 is_regex = true;
             }
-            InputAction::Lastlog { pattern, is_regex, case_sensitive, count }
+            InputAction::Lastlog { pattern, is_regex, case_sensitive, count, file }
         }
         "log" => {
             let trimmed = arg.trim();
@@ -5904,6 +5914,25 @@ mod tests {
     }
 
     #[test]
+    fn lastlog_file_flag() {
+        match parse_input(&state(), "/lastlog -file /tmp/out.txt hello 5") {
+            InputAction::Lastlog { pattern, count, file, .. } => {
+                assert_eq!((pattern.as_str(), count, file.as_deref()), ("hello", Some(5), Some("/tmp/out.txt")));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(parse_input(&state(), "/lastlog -file"), InputAction::Unknown("/lastlog -file".to_string()));
+    }
+
+    #[test]
+    fn list_yes_is_not_sent_to_the_server() {
+        assert_eq!(
+            parse_input(&state(), "/list -yes #foo*"),
+            InputAction::ServerCommand { command: "LIST".to_string(), rest: "#foo*".to_string() }
+        );
+    }
+
+    #[test]
     fn set_clear_and_default_flags() {
         assert_eq!(
             parse_input(&state(), "/set -clear bell"),
@@ -6914,7 +6943,8 @@ mod tests {
                 pattern: "hello".to_string(),
                 is_regex: false,
                 case_sensitive: false,
-                count: None
+                count: None,
+                file: None,
             }
         );
         let action = parse_input(&state(), "/lastlog");
@@ -6930,7 +6960,8 @@ mod tests {
                 pattern: "outage".to_string(),
                 is_regex: false,
                 case_sensitive: false,
-                count: Some(20)
+                count: Some(20),
+                file: None,
             }
         );
     }
@@ -6944,7 +6975,8 @@ mod tests {
                 pattern: "20".to_string(),
                 is_regex: false,
                 case_sensitive: false,
-                count: None
+                count: None,
+                file: None,
             }
         );
     }
@@ -6958,7 +6990,8 @@ mod tests {
                 pattern: r"err\d+".to_string(),
                 is_regex: true,
                 case_sensitive: true,
-                count: Some(5)
+                count: Some(5),
+                file: None,
             }
         );
     }
