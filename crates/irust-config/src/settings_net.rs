@@ -60,6 +60,7 @@ pub static DEFS: &[Def] = &[
     d("ban_type", Kind::Str, "normal"),
     d("knockout_time", Kind::Time, "5min"),
     d("kick_first_on_kickban", Kind::Bool, "off"),
+    d("rawlog_lines", Kind::Int(0, 100_000), "200"),
     d("netjoin_max_nicks", Kind::Int(0, i64::MAX), "10"),
     d("netsplit_max_nicks", Kind::Int(0, i64::MAX), "10"),
     d("netsplit_nicks_hide_threshold", Kind::Int(0, i64::MAX), "15"),
