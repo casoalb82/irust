@@ -100,7 +100,10 @@ pub struct Connection {
     /// for free, no call-site changes needed anywhere.
     last_write: Option<Instant>,
     rawlog: Option<std::fs::File>,
+    rawlog_ring: std::collections::VecDeque<String>,
 }
+
+const RAWLOG_KEEP: usize = 200;
 
 /// Everything `Connection::connect` needs to open one link -- bundled
 /// into a struct because the individual fields (address family
@@ -197,6 +200,7 @@ impl Connection {
             tag: tag.to_string(),
             last_write: None,
             rawlog: None,
+            rawlog_ring: std::collections::VecDeque::new(),
         })
     }
 
@@ -225,8 +229,21 @@ impl Connection {
         self.rawlog.is_some()
     }
 
+    pub fn save_rawlog(&self, path: &std::path::Path) -> std::io::Result<usize> {
+        use std::io::Write;
+        let mut file = std::fs::File::create(path)?;
+        for l in &self.rawlog_ring {
+            writeln!(file, "{l}")?;
+        }
+        Ok(self.rawlog_ring.len())
+    }
+
     fn write_rawlog(&mut self, direction: &str, line: &str) {
         use std::io::Write;
+        if self.rawlog_ring.len() >= RAWLOG_KEEP {
+            self.rawlog_ring.pop_front();
+        }
+        self.rawlog_ring.push_back(format!("{direction} {line}"));
         if let Some(file) = &mut self.rawlog {
             let _ = writeln!(file, "{direction} {line}");
         }
@@ -259,6 +276,7 @@ impl Connection {
             tag: self.tag,
             last_write: self.last_write,
             rawlog: self.rawlog,
+            rawlog_ring: self.rawlog_ring,
         })
     }
 

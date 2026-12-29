@@ -351,6 +351,7 @@ pub enum InputAction {
     RawlogOpen(String),
     /// `/rawlog close`.
     RawlogClose,
+    RawlogSave(String),
     ScrollbackGoto(ScrollbackGoto),
     /// `/scrollback home` -- scrolls to the very oldest line.
     ScrollbackHome,
@@ -1470,6 +1471,13 @@ pub fn parse_input(state: &ClientState, line: &str) -> InputAction {
                     InputAction::RawlogOpen(path.to_string())
                 }
                 Some("close") => InputAction::RawlogClose,
+                Some("save") => {
+                    let path = trimmed.strip_prefix("save").unwrap_or("").trim();
+                    if path.is_empty() {
+                        return InputAction::Unknown(line.to_string());
+                    }
+                    InputAction::RawlogSave(path.to_string())
+                }
                 _ => InputAction::Unknown(line.to_string()),
             }
         }
@@ -5803,6 +5811,12 @@ mod tests {
         assert_eq!(parse_input(&state(), "/scrollback clear"), InputAction::ScrollbackClear { all: false });
         assert_eq!(parse_input(&state(), "/scrollback clear -all"), InputAction::ScrollbackClear { all: true });
         assert_eq!(parse_input(&state(), "/scrollback redraw"), InputAction::Redraw);
+    }
+
+    #[test]
+    fn rawlog_save_needs_a_file() {
+        assert_eq!(parse_input(&state(), "/rawlog save /tmp/x.log"), InputAction::RawlogSave("/tmp/x.log".to_string()));
+        assert_eq!(parse_input(&state(), "/rawlog save"), InputAction::Unknown("/rawlog save".to_string()));
     }
 
     #[test]

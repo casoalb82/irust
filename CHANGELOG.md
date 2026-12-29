@@ -3,6 +3,7 @@
 ## Unreleased
 
 Added
+- The last raw lines are kept in memory and `/rawlog save <file>` writes them out.
 - `/clear [-all]` removes the lines and `/redraw` repaints the screen.
 - `-matchcase` makes a plain highlight case-sensitive.
 - An ignore entry can be limited to a list of channels.
