@@ -6189,6 +6189,7 @@ async fn main() -> anyhow::Result<()> {
                         pattern,
                         is_regex,
                         is_mask,
+                        match_case,
                         channels,
                         color,
                         actcolor,
@@ -6232,6 +6233,9 @@ async fn main() -> anyhow::Result<()> {
                                             existing.priority = priority;
                                         }
                                         let display = format_hilight_entry(existing);
+                                        if match_case {
+                                            existing.match_case = true;
+                                        }
                                         let _ = irust_config::save_hilights(&list);
                                         format!("-- now hilighting {display}")
                                     }
@@ -6240,6 +6244,7 @@ async fn main() -> anyhow::Result<()> {
                                             pattern,
                                             is_regex,
                                             is_mask,
+                                            match_case,
                                             channels,
                                             color,
                                             actcolor,
